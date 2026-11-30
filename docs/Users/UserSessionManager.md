@@ -15,7 +15,7 @@ A cookie identifies the session of the current request. The cookie is `HttpOnly`
 
 A session expires on the server after the absolute lifetime (`$lifetime`, counted from `created`) or after the idle timeout (`$idleTimeout`, counted from the last activity). `get()` and `getCurrent()` do not return an expired session and delete it. `get()` records the activity of a session, at most one write in `ACTIVITY_INTERVAL` (60) seconds for each session. `create()` and `start()` delete all expired sessions. The cookie expires `$lifetime` seconds after `start()`. To end a session before it expires, call `end()`, `endCurrent()` or `endAll()`.
 
-A production site should use a cookie name with the `__Host-` prefix and set `$secureCookie` to `true`. The browser then accepts the cookie only with the `Secure` flag, from the same host and for the path `/`.
+A production site should use a cookie name with the `__Host-` prefix and set `$secureCookie` to `true`. The browser then accepts the cookie only with the `Secure` flag, from the same host and for the path `/`. If the cookie name has the `__Host-` or `__Secure-` prefix and the cookie is not `Secure`, `start()` and `endCurrent()` throw `\InvalidArgumentException`.
 
 For a CSRF token, see [UserSession](UserSession.md).
 ___
@@ -104,7 +104,7 @@ parameter | type | description
 --- | --- | ---
 `$sessionID` | `string` | ID of the session.
 ##### > endCurrent() : `void`
-End the session of the current request and remove the session cookie.
+End the session of the current request and remove the session cookie. The removal uses the same `Secure` flag as `start()`, so the browser accepts it.
 ##### > endAll() : `void`
 End all sessions of an account.
 

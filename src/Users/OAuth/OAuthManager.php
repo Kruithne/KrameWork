@@ -132,9 +132,9 @@
 		 * @throws \Throwable
 		 */
 		public function callback(string $state, string $code, ?int $userID = null): OAuthResult {
-			$cookie = $_COOKIE[self::STATE_COOKIE_NAME] ?? null;
+			$cookie = HTTPContext::getCookie(self::STATE_COOKIE_NAME);
 			$this->sendStateCookie('', 1);
-			if (!\is_string($cookie) || !\hash_equals($cookie, $state))
+			if ($cookie === null || !\hash_equals($cookie, $state))
 				return new OAuthResult(OAuthStatus::INVALID_STATE);
 
 			$stateHash = self::hashState($state);
@@ -193,9 +193,9 @@
 		 * @param string $state State parameter of the callback.
 		 */
 		public function cancel(string $state): void {
-			$cookie = $_COOKIE[self::STATE_COOKIE_NAME] ?? null;
+			$cookie = HTTPContext::getCookie(self::STATE_COOKIE_NAME);
 			$this->sendStateCookie('', 1);
-			if (\is_string($cookie) && \hash_equals($cookie, $state))
+			if ($cookie !== null && \hash_equals($cookie, $state))
 				$this->db->execute('DELETE FROM oauth_states WHERE state = ?', [self::hashState($state)]);
 		}
 
@@ -228,17 +228,14 @@
 		/**
 		 * Send the state cookie to the browser. The cookie uses SameSite=Lax, because the provider sends the user back with a cross-site redirect.
 		 *
-		 * @param string $state State token. An empty string with an expiry in the past deletes the cookie.
+		 * @param string $state State token. An empty string deletes the cookie.
 		 * @param int $expires Expiry time of the cookie as a Unix timestamp.
 		 */
 		protected function sendStateCookie(string $state, int $expires): void {
-			\setcookie(self::STATE_COOKIE_NAME, $state, [
-				'expires' => $expires,
-				'path' => '/',
-				'secure' => $this->secureCookie ?? HTTPContext::isSecure(),
-				'httponly' => true,
-				'samesite' => 'Lax'
-			]);
+			if ($state === '')
+				HTTPContext::deleteCookie(self::STATE_COOKIE_NAME, secure: $this->secureCookie);
+			else
+				HTTPContext::setCookie(self::STATE_COOKIE_NAME, $state, $expires, secure: $this->secureCookie);
 		}
 
 		/**

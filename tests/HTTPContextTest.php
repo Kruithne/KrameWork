@@ -1,5 +1,8 @@
 <?php
+	use KrameWork\HTTP\CookieSameSite;
 	use KrameWork\HTTP\HTTPContext;
+	use PHPUnit\Framework\Attributes\DataProvider;
+	use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 	require_once(__DIR__ . "/../src/HTTP/HTTPContext.php");
 
 	class HTTPContextTest extends PHPUnit\Framework\TestCase
@@ -373,5 +376,70 @@
 
 			// Cleanup
 			$_SERVER[$HTTP_X_TEST] = $orig;
+		}
+
+		/**
+		 * Test that HTTPContext->getCookie() returns null when the cookie is an array.
+		 */
+		public function testCookieArrayIsNull() {
+			$_COOKIE = ['test' => ['value']];
+			$this->assertNull(HTTPContext::getCookie('test'));
+			$_COOKIE = [];
+		}
+
+		/**
+		 * Test that HTTPContext->setCookie() rejects SameSite=None without the Secure flag.
+		 */
+		public function testSameSiteNoneRequiresSecure() {
+			$this->expectException(\InvalidArgumentException::class);
+			HTTPContext::setCookie('test', 'value', secure: false, sameSite: CookieSameSite::NONE);
+		}
+
+		/**
+		 * Provide cookie settings that break the rules of the __Host- prefix.
+		 * @return array<string, array{string, string, bool}>
+		 */
+		public static function invalidHostCookieProvider(): array {
+			return [
+				'not secure' => ['/', '', false],
+				'path' => ['/account', '', true],
+				'domain' => ['/', 'example.com', true]
+			];
+		}
+
+		/**
+		 * Test that HTTPContext->setCookie() rejects a __Host- cookie that is not Secure, has a path other than '/' or has a domain.
+		 */
+		#[DataProvider('invalidHostCookieProvider')]
+		public function testHostPrefixRules(string $path, string $domain, bool $secure) {
+			$this->expectException(\InvalidArgumentException::class);
+			HTTPContext::setCookie('__Host-test', 'value', path: $path, domain: $domain, secure: $secure);
+		}
+
+		/**
+		 * Test that HTTPContext->setCookie() rejects a __Secure- cookie that is not Secure.
+		 */
+		public function testSecurePrefixRequiresSecure() {
+			$this->expectException(\InvalidArgumentException::class);
+			HTTPContext::setCookie('__Secure-test', 'value', secure: false);
+		}
+
+		/**
+		 * Test that HTTPContext->getCookie() returns the value that setCookie() set in the same request.
+		 */
+		#[RunInSeparateProcess]
+		public function testSetCookieUpdatesRequest() {
+			HTTPContext::setCookie('test', 'value');
+			$this->assertSame('value', HTTPContext::getCookie('test'));
+		}
+
+		/**
+		 * Test that HTTPContext->getCookie() returns null after deleteCookie() in the same request.
+		 */
+		#[RunInSeparateProcess]
+		public function testDeleteCookieUpdatesRequest() {
+			$_COOKIE['test'] = 'value';
+			HTTPContext::deleteCookie('test');
+			$this->assertNull(HTTPContext::getCookie('test'));
 		}
 }

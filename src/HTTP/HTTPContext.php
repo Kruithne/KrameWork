@@ -5,6 +5,8 @@
 	use KrameWork\Storage\JSONFile;
 	use KrameWork\Storage\UploadedFile;
 
+	require_once(__DIR__ . '/CookieSameSite.php');
+
 	class InvalidRequestTypeException extends \Exception {}
 	class UnimplementedServerException extends \Exception {}
 
@@ -382,6 +384,72 @@
 		 */
 		public static function getRequestHeader(string $key): ?string {
 			return self::getRequestHeaders()[\strtolower($key)] ?? null;
+		}
+
+		/**
+		 * Get the value of a cookie that the browser sent with this request.
+		 *
+		 * @api getCookie
+		 * @param string $name Name of the cookie.
+		 * @return string|null Null if the cookie is missing or is not a string.
+		 */
+		public static function getCookie(string $name): ?string {
+			$value = $_COOKIE[$name] ?? null;
+			return \is_string($value) ? $value : null;
+		}
+
+		/**
+		 * Send a cookie to the browser and put the value in $_COOKIE.
+		 * A cookie with the __Host- prefix must be Secure, use the path '/' and have no domain. A cookie with the __Secure- prefix must be Secure.
+		 *
+		 * @api setCookie
+		 * @param string $name Name of the cookie.
+		 * @param string $value Value of the cookie.
+		 * @param int $expires Unix time when the cookie expires. Zero makes a cookie that the browser deletes when it closes.
+		 * @param string $path Path that the cookie applies to.
+		 * @param string $domain Domain that the cookie applies to. An empty string uses the current host only.
+		 * @param bool|null $secure Set the Secure flag. Null uses isSecure().
+		 * @param bool $httpOnly Do not let scripts read the cookie.
+		 * @param CookieSameSite $sameSite When the browser sends the cookie with a cross-site request.
+		 * @throws \InvalidArgumentException
+		 */
+		public static function setCookie(string $name, string $value, int $expires = 0, string $path = '/', string $domain = '', ?bool $secure = null, bool $httpOnly = true, CookieSameSite $sameSite = CookieSameSite::LAX): void {
+			$secure ??= self::isSecure();
+
+			if ($sameSite === CookieSameSite::NONE && !$secure)
+				throw new \InvalidArgumentException('A cookie with SameSite=None must be Secure.');
+
+			if (\str_starts_with($name, '__Host-') && (!$secure || $path !== '/' || $domain !== ''))
+				throw new \InvalidArgumentException('A cookie with the __Host- prefix must be Secure, use the path \'/\' and have no domain.');
+
+			if (\str_starts_with($name, '__Secure-') && !$secure)
+				throw new \InvalidArgumentException('A cookie with the __Secure- prefix must be Secure.');
+
+			\setcookie($name, $value, [
+				'expires' => $expires,
+				'path' => $path,
+				'domain' => $domain,
+				'secure' => $secure,
+				'httponly' => $httpOnly,
+				'samesite' => $sameSite->value
+			]);
+			$_COOKIE[$name] = $value;
+		}
+
+		/**
+		 * Tell the browser to delete a cookie and remove it from $_COOKIE.
+		 * The path, domain and Secure flag must match the values that set the cookie.
+		 *
+		 * @api deleteCookie
+		 * @param string $name Name of the cookie.
+		 * @param string $path Path of the cookie.
+		 * @param string $domain Domain of the cookie.
+		 * @param bool|null $secure Secure flag of the cookie. Null uses isSecure().
+		 * @throws \InvalidArgumentException
+		 */
+		public static function deleteCookie(string $name, string $path = '/', string $domain = '', ?bool $secure = null): void {
+			self::setCookie($name, '', 1, $path, $domain, $secure);
+			unset($_COOKIE[$name]);
 		}
 
 		public static function reset(): void {

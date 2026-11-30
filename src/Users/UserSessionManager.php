@@ -68,14 +68,13 @@
 		 * @throws UnknownUserException
 		 */
 		public function start(int $userID): UserSession {
-			$previousID = $_COOKIE[$this->cookieName] ?? null;
+			$previousID = HTTPContext::getCookie($this->cookieName);
 			$session = $this->create($userID);
 
-			if (\is_string($previousID))
+			if ($previousID !== null)
 				$this->end($previousID);
 
-			\setcookie($this->cookieName, $session->sessionID, $this->getCookieOptions(\time() + $this->lifetime));
-			$_COOKIE[$this->cookieName] = $session->sessionID;
+			HTTPContext::setCookie($this->cookieName, $session->sessionID, \time() + $this->lifetime, secure: $this->secureCookie);
 
 			return $session;
 		}
@@ -120,8 +119,8 @@
 		 * @return UserSession|null Null if the request has no valid session.
 		 */
 		public function getCurrent(): ?UserSession {
-			$sessionID = $_COOKIE[$this->cookieName] ?? null;
-			if (!\is_string($sessionID))
+			$sessionID = HTTPContext::getCookie($this->cookieName);
+			if ($sessionID === null)
 				return null;
 
 			return $this->get($sessionID);
@@ -143,13 +142,12 @@
 		 * @api endCurrent
 		 */
 		public function endCurrent(): void {
-			$sessionID = $_COOKIE[$this->cookieName] ?? null;
-			if (!\is_string($sessionID))
+			$sessionID = HTTPContext::getCookie($this->cookieName);
+			if ($sessionID === null)
 				return;
 
 			$this->end($sessionID);
-			\setcookie($this->cookieName, '', $this->getCookieOptions(1));
-			unset($_COOKIE[$this->cookieName]);
+			HTTPContext::deleteCookie($this->cookieName, secure: $this->secureCookie);
 		}
 
 		/**
@@ -196,21 +194,5 @@
 		 */
 		private static function hashSessionID(string $sessionID): string {
 			return \hash('sha256', $sessionID);
-		}
-
-		/**
-		 * Get the options for the session cookie.
-		 *
-		 * @param int $expires Unix time when the cookie expires.
-		 * @return array{expires: int, path: string, secure: bool, httponly: bool, samesite: 'Lax'}
-		 */
-		private function getCookieOptions(int $expires): array {
-			return [
-				'expires' => $expires,
-				'path' => '/',
-				'secure' => $this->secureCookie ?? HTTPContext::isSecure(),
-				'httponly' => true,
-				'samesite' => 'Lax'
-			];
 		}
 	}
