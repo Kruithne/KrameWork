@@ -13,6 +13,7 @@ KrameWork is an OOP PHP toolkit for building websites and scripts. It provides i
 	- [reCAPTCHA](docs/API/reCAPTCHA.md)
 - **Caching**
 	- [APCu](docs/Caching/APCu.md)
+	- [CacheBuster](docs/Caching/CacheBuster.md)
 	- [FileCache](docs/Caching/FileCache.md)
 	- [Memcached](docs/Caching/Memcached.md)
 	- [Session](docs/Caching/Session.md)
