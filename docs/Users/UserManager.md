@@ -24,7 +24,7 @@ ___
 ### Examples
 Register an account:
 ```php
-$users = new UserManager($db, new MyMailer());
+$users = new UserManager($db, new MyMailer($transport));
 
 $result = $users->register($email, new Password($password), HTTPContext::getRemoteAddress());
 if ($result->status === RegisterStatus::SUCCESS)
@@ -92,7 +92,7 @@ The password policy applies to `register()`, `applyPasswordReset()` and the new 
 * The password must have at least `PASSWORD_MIN_LENGTH` (8) characters. Each Unicode character counts as one.
 * The password must have at most `PASSWORD_MAX_LENGTH` (1024) bytes. If PHP has no Argon2id support, the maximum is 72 bytes, because bcrypt ignores the bytes after 72.
 * If PHP has no Argon2id support, the password must not contain a NUL byte, because bcrypt cannot hash it.
-* There are no composition rules. A password is not truncated. A password that is not valid UTF-8 is rejected.
+* A password is not truncated. A password that is not valid UTF-8 is rejected.
 
 ### Password hashes
 New password hashes use Argon2id with the default cost parameters of PHP. If PHP has no Argon2id support, they use bcrypt. Old bcrypt hashes still verify.
@@ -156,7 +156,7 @@ status | description
 `SUCCESS` | The password is correct. `userID` is set.
 `NO_ACCOUNT` | No account has the e-mail address. Do not show this to the user. Show the same message as for `INVALID_PASSWORD`.
 `INVALID_PASSWORD` | The password is incorrect, the password cannot be hashed (see [Login throttle](#login-throttle)), or the account is an OAuth account.
-`ACCOUNT_DISABLED` | The account has the `ACCOUNT_DISABLED` flag.
+`ACCOUNT_DISABLED` | The password is correct, but the account has the `ACCOUNT_DISABLED` flag.
 `REQUIRES_PASSWORD_RESET` | The password is correct, but the account has the `FORCE_PASSWORD_RESET` flag. `userID` is set.
 `REQUIRES_VERIFICATION` | The password is correct, but the account is not verified. `userID` is set.
 `THROTTLED` | The e-mail address or the client address has too many attempts. The password was not checked. Show a message such as "Too many attempts. Try again later." This status does not show if an account exists.
@@ -259,7 +259,7 @@ parameter | type | description
 `$email` | `string` | E-mail address of the account.
 `$clientAddress` | `string` | Address of the client, for example `HTTPContext::getRemoteAddress()`. An empty string skips the limit.
 ##### > requestPasswordResetByID() : `PasswordResetStatus`
-Send a password reset token to the account with an ID.
+Send a password reset token to the account with an ID. A token is sent at most one time in `RESET_SEND_INTERVAL` (300) seconds for each account.
 
 parameter | type | description
 --- | --- | ---

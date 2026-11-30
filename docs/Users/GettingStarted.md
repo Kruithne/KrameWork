@@ -5,6 +5,7 @@
 * **Setup** - Connection, managers and mailer.
 * **Tables** - Create and update the tables.
 * **Endpoints** - Examples for each part of the user system.
+* **Security model** - Security controls of the user system.
 * **Application tasks** - Tasks that the application must do.
 
 ___
@@ -16,7 +17,7 @@ class | purpose
 [UserManager](UserManager.md) | Register accounts, check logins, verify accounts, change and reset passwords, set flags and permissions.
 [UserSessionManager](UserSessionManager.md) | Start, find and end sessions. A cookie identifies the session.
 [OAuthManager](OAuthManager.md) | Log in with Google, Microsoft or another OpenID Connect provider.
-[UserThrottle](UserThrottle.md) | Count attempts in a time window. `UserManager` uses it to limit failed logins, registrations and password reset requests.
+[UserThrottle](UserThrottle.md) | Count attempts in a time window. `UserManager` uses it to limit failed logins, password changes, registrations and password reset requests.
 [IUserMailer](IUserMailer.md) | The application implements this to send verification codes, password reset tokens and password change notifications.
 [UserTables](UserTables.md) | The managed tables of the user system.
 
@@ -454,6 +455,44 @@ $users->setFlag($adminID, UserAccountFlags::ALL_PERMISSIONS, true);
 $users->setFlag($userID, UserAccountFlags::ACCOUNT_DISABLED, true);
 $sessions->endAll($userID);
 ```
+
+___
+### Security model
+The user system implements these controls. All times are in seconds.
+
+control | behaviour | implemented by
+--- | --- | ---
+Password hashing | New hashes use Argon2id with the default cost of PHP. If PHP has no Argon2id support, new hashes use bcrypt. | `UserManager::register()`, `applyPasswordReset()`, `changePassword()`
+Password rehash | After a correct password, a hash of an old algorithm or cost is replaced with a new hash. | `UserManager::verifyLogin()`, `Password::needsRehash()`
+Password policy | At least `PASSWORD_MIN_LENGTH` (8) characters. Each Unicode character counts as one. At most `PASSWORD_MAX_LENGTH` (1024) bytes. With bcrypt, at most 72 bytes and no NUL byte. The password must be valid UTF-8. A password is not truncated. The policy applies to `register()`, `applyPasswordReset()` and the new password of `changePassword()`. | `UserManager::isValidPassword()`
+Login throttle | More than `LOGIN_MAX_ATTEMPTS` (5) attempts for an e-mail address, or more than `LOGIN_ADDRESS_MAX_ATTEMPTS` (20) attempts for a client address, in `LOGIN_ATTEMPT_WINDOW` (900) give `THROTTLED`. A `THROTTLED` attempt does no password check. A correct password clears the count of the e-mail address and removes the attempt from the count of the client address. | `UserManager::verifyLogin()`
+Password change throttle | More than `LOGIN_MAX_ATTEMPTS` (5) checks of the current password for a user ID in `LOGIN_ATTEMPT_WINDOW` (900) give `THROTTLED`. | `UserManager::changePassword()`
+Registration throttle | More than `REGISTER_MAX_ATTEMPTS` (5) registrations for a client address in `REGISTER_ATTEMPT_WINDOW` (3600) give `THROTTLED`. | `UserManager::register()`
+Password reset request throttle | More than `RESET_ADDRESS_MAX_ATTEMPTS` (5) requests for a client address in `RESET_ATTEMPT_WINDOW` (3600) give `THROTTLED`. An account gets at most one token in `RESET_SEND_INTERVAL` (300). | `UserManager::requestPasswordReset()`, `requestPasswordResetByID()`
+Throttle counters | The counters store a SHA-256 hash of the action and the subject. The count is correct for parallel requests. | `UserThrottle`
+Account enumeration: timing | Each login attempt that is not throttled, and that has a password that can be hashed, does one password hash operation. If no account has the e-mail address, or the account is an OAuth account, `verifyLogin()` hashes the password and discards the hash. | `UserManager::verifyLogin()`
+Account enumeration: statuses | An OAuth account gives `INVALID_PASSWORD` at login. `ACCOUNT_DISABLED`, `REQUIRES_PASSWORD_RESET` and `REQUIRES_VERIFICATION` occur only after a correct password. `THROTTLED` and a password that cannot be hashed give the same status for each e-mail address. | `UserManager::verifyLogin()`
+Verification codes | A code has 8 random digits. A verification expires `VERIFY_LIFETIME` (3600) after it is created. After `VERIFY_MAX_ATTEMPTS` (5) incorrect codes, the verification is locked until it expires. A new code does not reset the attempt count. A code is sent at most one time in `VERIFY_SEND_INTERVAL` (300), unless forced. The verification token has 16 random bytes. The table stores a SHA-256 hash of the code and of the token. | `UserManager::createVerification()`, `checkVerificationCode()`, `sendVerificationCode()`, `getVerificationToken()`
+Password reset tokens | A token has 16 random bytes (128 bits). A token is valid for `RESET_LIFETIME` (3600) and can be used one time. A new token replaces the old token of the account. The table stores a SHA-256 hash of the token. A password outside the policy does not use the token. A password change deletes the token. | `UserManager::requestPasswordReset()`, `requestPasswordResetByID()`, `applyPasswordReset()`, `changePassword()`
+Session IDs | A session ID has 32 random bytes (256 bits). The table stores a SHA-256 hash of the session ID. | `UserSessionManager::create()`
+Session rotation at login | `start()` creates a new session ID and ends the session of the current request. | `UserSessionManager::start()`
+Session timeout | A session expires `$lifetime` (default 2592000) after its creation, or `$idleTimeout` (default 604800) after its last activity. An expired session is deleted and not returned. The last activity is written at most one time in `ACTIVITY_INTERVAL` (60). | `UserSessionManager::get()`, `create()`, `purgeExpired()`
+Session cookie | The cookie is `HttpOnly` and `SameSite=Lax`, with the path `/`. It is `Secure` if `$secureCookie` is true, or if `$secureCookie` is null and the request uses HTTPS. The cookie expires `$lifetime` after `start()`. | `UserSessionManager::start()`, `endCurrent()`
+Disabled accounts | An account with the `ACCOUNT_DISABLED` flag gets no session from `get()`, has no permissions, and cannot log in with a password or with OAuth. | `UserSessionManager::get()`, `UserManager::hasPermission()`, `verifyLogin()`, `OAuthManager::callback()`
+Session invalidation | A password change and a password reset delete all sessions of the account in the same transaction as the new hash. Both send a notification with `IUserMailer::sendPasswordChanged()`. A password reset also clears the login count of the e-mail address. | `UserManager::changePassword()`, `applyPasswordReset()`
+CSRF token | The token is an HMAC-SHA256 of the session ID. The check compares in constant time. A new session has a new token. | `UserSession::getCSRFToken()`, `checkCSRFToken()`
+OAuth code flow | Logins use the authorization code flow (`response_type=code`). | `OAuthManager::getAuthorizationURL()`, `getLinkURL()`, `callback()`
+OAuth PKCE | Each login has a code verifier of 32 random bytes and sends a `S256` code challenge. The token request sends the code verifier. | `OAuthManager::getAuthorizationURL()`, `getLinkURL()`, `callback()`
+OAuth state | A state token has 32 random bytes. It is valid for `STATE_LIFETIME` (600) and can be used one time. The table stores a SHA-256 hash of the state token. The state must match the `oauth_state` cookie of the browser. This cookie is `HttpOnly` and `SameSite=Lax`, with the path `/`. It is `Secure` if the request uses HTTPS. `callback()` and `cancel()` delete the cookie. The state of a link holds the user ID, and the callback must give the same user ID. | `OAuthManager::getAuthorizationURL()`, `getLinkURL()`, `callback()`, `cancel()`
+OAuth nonce | The nonce is an HMAC-SHA256 of the state token. The `nonce` claim of the ID token must match it. | `OAuthManager::callback()`
+ID token signature | The ID token must have the `RS256` algorithm and a key ID. The signature must verify with the RSA key of that key ID in the JWKS of the provider. JWKS keys with a `use` other than `sig` or an `alg` other than `RS256` are not used. | `OAuthManager::callback()`
+ID token issuer | The `iss` claim must be equal to an issuer of the provider. An issuer with `{tenantid}` matches only if the `tid` claim is a GUID. | `OAuthManager::callback()`, `OAuthProvider`
+ID token audience | The `aud` claim must contain the client ID. If `aud` has more than one value, the `azp` claim must be the client ID. | `OAuthManager::callback()`
+ID token time | `exp` and `iat` must be present and valid. `nbf` must be valid if present. The time claims can differ from the server clock by `CLOCK_SKEW` (60). | `OAuthManager::callback()`
+ID token subject | The `sub` claim must not be empty and can have at most `SUBJECT_MAX_LENGTH` (255) characters. | `OAuthManager::callback()`
+Verified e-mail address | An OAuth login needs a valid e-mail address with at most `EMAIL_MAX_LENGTH` (254) characters. The `emailVerifiedClaim` of the provider must be true. Claims from the UserInfo endpoint are used only if their `sub` claim is equal to the `sub` claim of the ID token. | `OAuthManager::callback()`, `OAuthProvider`
+Account link | A new identity with an e-mail address that an account uses gives `EMAIL_IN_USE`. An identity is linked to an existing account only through `getLinkURL()` and `callback()` with the same user ID. An identity can be linked to one account only. `unlink()` does not remove the last identity of an `OAUTH_ACCOUNT` account. | `OAuthManager::callback()`, `getLinkURL()`, `unlink()`
+JWKS cache | The signing keys are kept for `KEYS_LIFETIME` (3600), in memory and in the `IDataCache` if one is given. A token with an unknown key ID gets the keys again, at most one time in `KEYS_REFETCH_COOLDOWN` (300). If a request for the keys fails, the old keys stay in use. Requests to the provider time out after `REQUEST_TIMEOUT` (10). | `OAuthManager::callback()`
 
 ___
 ### Application tasks

@@ -9,7 +9,7 @@ ___
 ### Overview
 `OAuthManager` logs users in with OpenID Connect providers, such as Google and Microsoft. It uses the authorization code flow.
 
-The first login with an identity creates a user account with the `OAUTH_ACCOUNT` flag. This account has no password. If a different account already uses the e-mail address, the login fails with `EMAIL_IN_USE`. `OAuthManager` does not link an identity to an existing account by e-mail address.
+The first login with an identity creates a user account with the `OAUTH_ACCOUNT` flag. This account has no password. If a different account already uses the e-mail address, the login fails with `EMAIL_IN_USE`.
 
 A logged in user can link an identity to their account with `getLinkURL()`. After the link, the identity logs in to that account. An identity can be linked to one account only. Give the user ID of the session to `callback()`. A link completes only if this user ID is the user ID given to `getLinkURL()`. This stops a different user from completing the link.
 
@@ -21,19 +21,19 @@ If the account of an identity does not exist, the next login deletes the link an
 
 A state token protects each login against cross-site request forgery. A state token can be used one time, and is valid for `STATE_LIFETIME` (600) seconds. The `oauth_states` table stores a SHA-256 hash of each state token, so a leaked table does not give state tokens.
 
-If the user cancels the login at the provider, the provider sends an `error` parameter to the callback URL in place of a code. Give the state to `cancel()`. This deletes the state token and the state cookie.
+If the user cancels the login at the provider, the provider sends an `error` parameter to the callback URL in place of a code. Give the state to `cancel()`. If the state matches the state cookie, this deletes the state token. It always deletes the state cookie.
 
-`getAuthorizationURL()` and `getLinkURL()` send the state token in the `oauth_state` cookie (`STATE_COOKIE_NAME`). The cookie is `HttpOnly` and `SameSite=Lax`, with the path `/`. `callback()` accepts a state only if it matches this cookie, and then deletes the cookie. This stops an attacker from sending a callback link of their own login to a different browser. Call `getAuthorizationURL()` or `getLinkURL()` before output starts, and use the same domain for the callback URL.
+`getAuthorizationURL()` and `getLinkURL()` send the state token in the `oauth_state` cookie (`STATE_COOKIE_NAME`). The cookie is `HttpOnly` and `SameSite=Lax`, with the path `/`. It is `Secure` when the request uses HTTPS. `callback()` accepts a state only if it matches this cookie, and then deletes the cookie. This stops an attacker from sending a callback link of their own login to a different browser. Call `getAuthorizationURL()` or `getLinkURL()` before output starts, and use the same domain for the callback URL.
 
 A user can complete one login at a time in a browser. A new login replaces the state cookie, so the callback of an earlier login in a different tab fails with `INVALID_STATE`.
 
 Each login uses PKCE (`S256`) and a nonce. The token request sends the code verifier of the login. The ID token must contain the nonce of the login. This stops a stolen authorization code from being used in a different login.
 
-`OAuthManager` checks the signature, nonce, issuer, audience, expiry (`exp`), issue time (`iat`) and, if present, the `nbf` claim of the ID token. The token must be signed with RS256 by a key in the JWKS of the provider. `OAuthManager` does not use a JWKS key with an `alg` member other than `RS256`. The `sub` claim can have at most `SUBJECT_MAX_LENGTH` (255) characters. The time claims can differ from the server clock by `CLOCK_SKEW` (60) seconds.
+`OAuthManager` checks the signature, nonce, issuer, audience, expiry (`exp`), issue time (`iat`) and, if present, the `nbf` claim of the ID token. The token must be signed with RS256 by a key in the JWKS of the provider. `OAuthManager` does not use a JWKS key with an `alg` member other than `RS256`. If `aud` has more than one value, the `azp` claim must be the client ID. An issuer with `{tenantid}` matches only if the `tid` claim is a GUID. The `sub` claim must not be empty and can have at most `SUBJECT_MAX_LENGTH` (255) characters. The time claims can differ from the server clock by `CLOCK_SKEW` (60) seconds.
 
 `OAuthManager` keeps the signing keys for `KEYS_LIFETIME` (3600) seconds. Give an `IDataCache` (for example `APCu`) to keep the keys between requests. Without a cache, each request gets the keys again. If a token has an unknown key ID, `OAuthManager` gets the keys again, at most one time in `KEYS_REFETCH_COOLDOWN` (300) seconds. This handles key rotation by the provider.
 
-If the ID token has no e-mail address, `OAuthManager` requests it from the UserInfo endpoint. The e-mail address must be valid and have at most `EMAIL_MAX_LENGTH` (254) characters. The login fails if the provider does not mark the e-mail address as verified. See `emailVerifiedClaim` in [OAuthProvider](OAuthProvider.md).
+If the ID token has no e-mail address and the provider has a UserInfo endpoint, `OAuthManager` requests the claims from that endpoint. It uses these claims only if their `sub` claim is equal to the `sub` claim of the ID token. The e-mail address is trimmed and changed to lower case. It must be valid and have at most `EMAIL_MAX_LENGTH` (254) characters. The login fails if the provider does not mark the e-mail address as verified. See `emailVerifiedClaim` in [OAuthProvider](OAuthProvider.md).
 ___
 ### Examples
 Start a login:
@@ -96,7 +96,7 @@ status | description
 `INVALID_STATE` | The state token does not exist, was used or expired, does not match the state cookie, or the user ID of a link does not match.
 `UNKNOWN_PROVIDER` | The provider of the state token is not configured.
 `TOKEN_EXCHANGE_FAILED` | The token endpoint did not return an ID token.
-`INVALID_ID_TOKEN` | The ID token is malformed, the signature, nonce, issuer, audience or time claims are not valid, or the `sub` claim is longer than `SUBJECT_MAX_LENGTH`.
+`INVALID_ID_TOKEN` | The ID token is malformed, the signature, nonce, issuer, audience or time claims are not valid, or the `sub` claim is empty or longer than `SUBJECT_MAX_LENGTH`.
 `MISSING_EMAIL` | The provider did not give an e-mail address, or the e-mail address is not valid or is longer than `EMAIL_MAX_LENGTH`.
 `EMAIL_NOT_VERIFIED` | The provider does not mark the e-mail address as verified.
 `EMAIL_IN_USE` | A different account uses the e-mail address.
@@ -123,7 +123,7 @@ parameter | type | description
 --- | --- | ---
 `$provider` | `string` | Name of the provider.
 ##### > getLinkURL() : `string|null`
-Start a link of an identity to an account. Send the user to the returned URL. Returns null if the provider is unknown. This sets the state cookie.
+Start a link of an identity to an account. Send the user to the returned URL. Returns null if the provider is unknown. This sets the state cookie and deletes expired state tokens.
 
 parameter | type | description
 --- | --- | ---

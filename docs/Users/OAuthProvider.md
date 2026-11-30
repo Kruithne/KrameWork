@@ -11,7 +11,7 @@ ___
 
 `google()` and `microsoft()` create the configuration for Google and Microsoft. For other providers, use the constructor.
 
-In an issuer, `{tenantid}` matches the `tid` claim of the ID token. Microsoft uses this for the `common`, `organizations` and `consumers` tenants.
+In an issuer, `{tenantid}` matches the `tid` claim of the ID token, if the claim is a GUID. Microsoft uses this for the `common`, `organizations` and `consumers` tenants.
 
 The login accepts an e-mail address only if the claim `emailVerifiedClaim` is `true`. The default is `email_verified`. Set `emailVerifiedClaim` to null only for a provider that always verifies the e-mail address.
 
@@ -40,7 +40,7 @@ parameter | type | description
 `$authEndpoint` | `string` | Authorization endpoint URL.
 `$tokenEndpoint` | `string` | Token endpoint URL.
 `$jwksURI` | `string` | URL of the JWKS that contains the signing keys of ID tokens.
-`$issuers` | `string[]` | Accepted issuers of ID tokens.
+`$issuers` | `string[]` | Accepted issuers of ID tokens. `{tenantid}` matches the `tid` claim of the token if it is a GUID.
 `$scopes` | `string[]` | Scopes to request. **Default: `openid`, `email`, `profile`**.
 `$userInfoEndpoint` | `string|null` | UserInfo endpoint URL. Used when the ID token has no e-mail address. **Default: null**.
 `$emailVerifiedClaim` | `string|null` | Claim that must be `true` to accept the e-mail address. Null to trust the e-mail address without a check. **Default: `email_verified`**.

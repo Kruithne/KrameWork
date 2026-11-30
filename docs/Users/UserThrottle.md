@@ -9,13 +9,13 @@ ___
 ### Overview
 `UserThrottle` counts attempts of an action for a subject in a fixed time window. It keeps the counters in the `user_throttles` table. See [UserTables](UserTables.md).
 
-[UserManager](UserManager.md) uses `UserThrottle` to limit failed logins, registrations and password reset requests. An application can also use it to limit its own endpoints.
+[UserManager](UserManager.md) uses `UserThrottle` to limit failed logins, password changes, registrations and password reset requests. An application can also use it to limit its own endpoints.
 
 A window starts with the first attempt and ends `$window` seconds later. After the window ends, the count starts again at 1. The count is correct for parallel requests.
 
 The table stores only a SHA-256 hash of the action and the subject. It holds no e-mail addresses and no IP addresses. A new counter deletes the expired counters.
 
-Use a different action name for each limit. `UserManager` uses the action names `login` and `login_address`.
+Use a different action name for each limit. `UserManager` uses the action names `login`, `login_address`, `password_change`, `register` and `reset_address`.
 ___
 ### Examples
 Limit a contact form to 3 messages for each client address in one hour:

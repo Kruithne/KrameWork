@@ -23,7 +23,7 @@ class | table | used by
 `UserPermissionsTable` | `user_permissions` | `UserManager`
 `OAuthAccountsTable` | `oauth_accounts` | `OAuthManager`, `UserManager::deleteAccount()`
 `OAuthStatesTable` | `oauth_states` | `OAuthManager`
-`UserThrottlesTable` | `user_throttles` | `UserThrottle`, `UserManager::verifyLogin()`
+`UserThrottlesTable` | `user_throttles` | `UserThrottle`, `UserManager`
 
 All times are Unix times in seconds.
 

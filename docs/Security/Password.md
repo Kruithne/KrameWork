@@ -21,7 +21,7 @@ print($pass->asMD5Hash()); // > ebb071e0e0440fd3fd1b2522279fde09
 print($pass->asMask()); // > ********
 
 // Get a mask of this password using a custom character.
-print($pass->asMask('#'); // > ########
+print($pass->asMask('#')); // > ########
 
 // Get the plaintext password.
 print($pass); // > hunter10
@@ -36,7 +36,7 @@ parameter | type | description
 `$value` | `string` | Plaintext password.
 
 ##### > asMD5Hash() : `string`
-Return the password as an MD5 hash. Note: MD5 hashes are just that, hashes, not encryption.
+Return the password as an MD5 hash. Note: MD5 hashes are not secure for password storage.
 
 ##### > asMask() : `string`
 Return a mask of this password.
@@ -50,7 +50,7 @@ Get a one-way hash for this password.
 
 parameter | type | description
 --- | --- | ---
-`$algorithm` | `string` | Algorithm to hash with.
+`$algorithm` | `string` | Algorithm to hash with (Defaults to `PASSWORD_DEFAULT`).
 
 ##### > verify() : `bool`
 Verify this password against a given hash.

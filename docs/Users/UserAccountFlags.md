@@ -11,8 +11,8 @@ constant | value | description
 --- | --- | ---
 `NONE` | 0 | No flags.
 `ACCOUNT_DISABLED` | 1 | The account cannot log in, has no valid sessions and has no permissions.
-`REQUIRES_VERIFICATION` | 2 | The account must be verified with a code before it can log in.
-`FORCE_PASSWORD_RESET` | 4 | The account must reset its password before it can log in.
+`REQUIRES_VERIFICATION` | 2 | A password login gives `REQUIRES_VERIFICATION`. A correct verification code or a successful password reset removes the flag.
+`FORCE_PASSWORD_RESET` | 4 | A password login gives `REQUIRES_PASSWORD_RESET`. A successful password reset or password change removes the flag.
 `ALL_PERMISSIONS` | 8 | The account has all permissions.
 `OAUTH_ACCOUNT` | 16 | The account logs in with OAuth and has no password.
 

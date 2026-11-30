@@ -13,7 +13,7 @@ A cookie identifies the session of the current request. The cookie is `HttpOnly`
 
 `create()`, `get()`, `end()` and `endAll()` do not use cookies. `start()`, `getCurrent()` and `endCurrent()` use the session cookie.
 
-A session expires on the server after the absolute lifetime (`$lifetime`, counted from `created`) or after the idle timeout (`$idleTimeout`, counted from the last activity). `get()` and `getCurrent()` do not return an expired session and delete it. `get()` records the activity of a session, at most one write in 60 seconds for each session. `create()` and `start()` delete all expired sessions. The cookie expires `$lifetime` seconds after `start()`. To end a session before it expires, call `end()`, `endCurrent()` or `endAll()`.
+A session expires on the server after the absolute lifetime (`$lifetime`, counted from `created`) or after the idle timeout (`$idleTimeout`, counted from the last activity). `get()` and `getCurrent()` do not return an expired session and delete it. `get()` records the activity of a session, at most one write in `ACTIVITY_INTERVAL` (60) seconds for each session. `create()` and `start()` delete all expired sessions. The cookie expires `$lifetime` seconds after `start()`. To end a session before it expires, call `end()`, `endCurrent()` or `endAll()`.
 
 A production site should use a cookie name with the `__Host-` prefix and set `$secureCookie` to `true`. The browser then accepts the cookie only with the `Secure` flag, from the same host and for the path `/`.
 
@@ -53,7 +53,7 @@ Log out:
 $sessions->endCurrent();
 ```
 
-End all sessions of an account, for example after a password reset:
+End all sessions of an account, for example after you disable the account:
 ```php
 $sessions->endAll($userID);
 ```
