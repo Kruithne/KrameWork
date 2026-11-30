@@ -29,4 +29,13 @@
 		 * @param string $token Password reset token.
 		 */
 		public function sendPasswordReset(int $userID, string $email, string $token): void;
+
+		/**
+		 * Tell a user that the password of the account changed.
+		 *
+		 * @api sendPasswordChanged
+		 * @param int $userID ID of the user account.
+		 * @param string $email E-mail address of the user account.
+		 */
+		public function sendPasswordChanged(int $userID, string $email): void;
 	}

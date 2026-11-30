@@ -14,12 +14,13 @@
 	require_once(__DIR__ . '/SendCodeStatus.php');
 	require_once(__DIR__ . '/PasswordResetStatus.php');
 	require_once(__DIR__ . '/PasswordResetResult.php');
+	require_once(__DIR__ . '/PasswordChangeStatus.php');
 	require_once(__DIR__ . '/UnknownUserException.php');
 	require_once(__DIR__ . '/UserThrottle.php');
 
 	/**
 	 * Class UserManager
-	 * Registers and deletes user accounts, checks logins, verifies accounts, resets passwords and checks permissions.
+	 * Registers and deletes user accounts, checks logins, verifies accounts, changes and resets passwords and checks permissions.
 	 *
 	 * @package KrameWork\Users
 	 */
@@ -42,6 +43,7 @@
 		const USER_TABLES = ['user_sessions', 'user_permissions', 'user_verification_codes', 'user_reset_tokens', 'oauth_accounts'];
 		private const THROTTLE_LOGIN = 'login';
 		private const THROTTLE_LOGIN_ADDRESS = 'login_address';
+		private const THROTTLE_PASSWORD_CHANGE = 'password_change';
 		private const THROTTLE_REGISTER = 'register';
 		private const THROTTLE_RESET_ADDRESS = 'reset_address';
 		private const BCRYPT_MAX_LENGTH = 72;
@@ -52,7 +54,7 @@
 		 *
 		 * @api __construct
 		 * @param Generic $db Database that contains the user tables.
-		 * @param IUserMailer $mailer Sends verification codes and password reset tokens.
+		 * @param IUserMailer $mailer Sends verification codes, password reset tokens and password change notifications.
 		 */
 		public function __construct(private Generic $db, private IUserMailer $mailer) {
 			$this->throttle = new UserThrottle($db);
@@ -172,7 +174,7 @@
 		 * LOGIN_ATTEMPT_WINDOW seconds, the result is THROTTLED and the password is not checked. A correct password clears
 		 * the count of the e-mail address and removes the attempt from the count of the client address.
 		 * A password that cannot be hashed with the current algorithm gives INVALID_PASSWORD with no hash operation and no account lookup.
-		 * The minimum password length does not apply.
+		 * The minimum password length does not apply. If a correct password has a hash of an old algorithm or cost, a new hash is stored.
 		 *
 		 * @api verifyLogin
 		 * @param string $email E-mail address of the account.
@@ -337,7 +339,7 @@
 
 		/**
 		 * Set a new password with a password reset token. This removes the FORCE_PASSWORD_RESET and REQUIRES_VERIFICATION flags,
-		 * and clears the login attempt count of the e-mail address. A token is valid for RESET_LIFETIME seconds and can be used one time.
+		 * deletes all sessions of the account, clears the login attempt count of the e-mail address and sends a notification. A token is valid for RESET_LIFETIME seconds and can be used one time.
 		 * A password outside the password policy gives INVALID_PASSWORD and does not use the token.
 		 *
 		 * @api applyPasswordReset
@@ -378,14 +380,65 @@
 					[$hash, ~(UserAccountFlags::FORCE_PASSWORD_RESET | UserAccountFlags::REQUIRES_VERIFICATION), $userID]
 				);
 				$this->db->execute('DELETE FROM user_verification_codes WHERE user_id = ?', [$userID]);
+				$this->db->execute('DELETE FROM user_sessions WHERE user_id = ?', [$userID]);
 				$this->db->commitTransaction();
 			} catch (\Throwable $e) {
 				$this->db->rollbackTransaction();
 				throw $e;
 			}
 
-			$this->throttle->clear(self::THROTTLE_LOGIN, self::normalizeEmail(self::toString($row->email)));
+			$email = self::toString($row->email);
+			$this->throttle->clear(self::THROTTLE_LOGIN, self::normalizeEmail($email));
+			$this->mailer->sendPasswordChanged($userID, $email);
 			return new PasswordResetResult(PasswordResetStatus::SUCCESS, $userID);
+		}
+
+		/**
+		 * Change the password of a user account with the current password. Each check of the current password is counted for the user ID.
+		 * More than LOGIN_MAX_ATTEMPTS checks in LOGIN_ATTEMPT_WINDOW seconds give THROTTLED. A correct current password clears the count.
+		 * A success removes the FORCE_PASSWORD_RESET flag, deletes the password reset token and all sessions of the account,
+		 * and sends a notification. Start a new session for the current client after a success.
+		 *
+		 * @api changePassword
+		 * @param int $userID ID of the user account.
+		 * @param Password $current Current password of the account.
+		 * @param Password $new New password.
+		 * @return PasswordChangeStatus
+		 * @throws \Throwable
+		 */
+		public function changePassword(int $userID, Password $current, Password $new): PasswordChangeStatus {
+			$row = $this->db->getRow('SELECT email, password, flags FROM user_accounts WHERE id = ?', [$userID]);
+			if ($row === null)
+				return PasswordChangeStatus::NO_ACCOUNT;
+
+			if ((self::toInt($row->flags) & UserAccountFlags::OAUTH_ACCOUNT) !== 0)
+				return PasswordChangeStatus::OAUTH_ACCOUNT;
+
+			if (!$this->isValidPassword($new))
+				return PasswordChangeStatus::INVALID_NEW_PASSWORD;
+
+			if (!$this->throttle->hit(self::THROTTLE_PASSWORD_CHANGE, (string) $userID, self::LOGIN_MAX_ATTEMPTS, self::LOGIN_ATTEMPT_WINDOW))
+				return PasswordChangeStatus::THROTTLED;
+
+			if (!self::isHashable($current) || !$current->verify(self::toString($row->password)))
+				return PasswordChangeStatus::INVALID_PASSWORD;
+
+			$hash = $new->asHash(self::getHashAlgorithm());
+
+			$this->db->beginTransaction();
+			try {
+				$this->db->execute('UPDATE user_accounts SET password = ?, flags = flags & ? WHERE id = ?', [$hash, ~UserAccountFlags::FORCE_PASSWORD_RESET, $userID]);
+				$this->db->execute('DELETE FROM user_reset_tokens WHERE user_id = ?', [$userID]);
+				$this->db->execute('DELETE FROM user_sessions WHERE user_id = ?', [$userID]);
+				$this->db->commitTransaction();
+			} catch (\Throwable $e) {
+				$this->db->rollbackTransaction();
+				throw $e;
+			}
+
+			$this->throttle->clear(self::THROTTLE_PASSWORD_CHANGE, (string) $userID);
+			$this->mailer->sendPasswordChanged($userID, self::toString($row->email));
+			return PasswordChangeStatus::SUCCESS;
 		}
 
 		/**
@@ -463,7 +516,7 @@
 		}
 
 		/**
-		 * Check the password of the account with an e-mail address.
+		 * Check the password of the account with an e-mail address. A correct password with a hash of an old algorithm or cost gets a new hash.
 		 *
 		 * @param string $email Normalized e-mail address of the account.
 		 * @param Password $password Password given for the account.
@@ -478,13 +531,17 @@
 				return new LoginResult($row === null ? LoginStatus::NO_ACCOUNT : LoginStatus::INVALID_PASSWORD);
 			}
 
-			if (!$password->verify(self::toString($row->password)))
+			$hash = self::toString($row->password);
+			if (!$password->verify($hash))
 				return new LoginResult(LoginStatus::INVALID_PASSWORD);
+
+			$userID = self::toInt($row->id);
+			if (Password::needsRehash($hash, self::getHashAlgorithm()))
+				$this->db->execute('UPDATE user_accounts SET password = ? WHERE id = ? AND password = ?', [$password->asHash(self::getHashAlgorithm()), $userID, $hash]);
 
 			if (($flags & UserAccountFlags::ACCOUNT_DISABLED) !== 0)
 				return new LoginResult(LoginStatus::ACCOUNT_DISABLED);
 
-			$userID = self::toInt($row->id);
 			if (($flags & UserAccountFlags::FORCE_PASSWORD_RESET) !== 0)
 				return new LoginResult(LoginStatus::REQUIRES_PASSWORD_RESET, $userID);
 

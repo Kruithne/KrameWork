@@ -134,6 +134,7 @@
 			$mailer = new class implements IUserMailer {
 				public function sendVerificationCode(int $userID, string $email, string $token, string $code): void {}
 				public function sendPasswordReset(int $userID, string $email, string $token): void {}
+				public function sendPasswordChanged(int $userID, string $email): void {}
 			};
 
 			$this->users = new UserManager($db, $mailer);

@@ -59,6 +59,14 @@ parameter | type | description
 --- | --- | ---
 `$hash` | `string` | Hash to check against.
 
+##### > needsRehash() : `bool`
+Static. Check if a hash does not match an algorithm and its default cost. Returns true if the hash must be replaced with a new hash. Call it after `verify()` returns true, then store `asHash()` with the same algorithm.
+
+parameter | type | description
+--- | --- | ---
+`$hash` | `string` | Stored hash.
+`$algorithm` | `string` | Algorithm for new hashes (Defaults to `PASSWORD_DEFAULT`).
+
 ##### > length() : `int`
 Get the length of this password.
 

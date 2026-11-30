@@ -5,6 +5,7 @@
 	use KrameWork\Security\Password;
 	use KrameWork\Users\IUserMailer;
 	use KrameWork\Users\LoginStatus;
+	use KrameWork\Users\PasswordChangeStatus;
 	use KrameWork\Users\PasswordResetStatus;
 	use KrameWork\Users\RegisterStatus;
 	use KrameWork\Users\Schema\DatabaseType;
@@ -18,11 +19,13 @@
 	use KrameWork\Users\SendCodeStatus;
 	use KrameWork\Users\UserAccountFlags;
 	use KrameWork\Users\UserManager;
+	use KrameWork\Users\UserSessionManager;
 	use KrameWork\Users\VerificationStatus;
 
 	require_once(__DIR__ . '/../src/Database/Database.php');
 	require_once(__DIR__ . '/../src/Database/Schema/SQLiteMetaTable.php');
 	require_once(__DIR__ . '/../src/Users/UserManager.php');
+	require_once(__DIR__ . '/../src/Users/UserSessionManager.php');
 	require_once(__DIR__ . '/../src/Users/Schema/OAuthAccountsTable.php');
 	require_once(__DIR__ . '/../src/Users/Schema/UserAccountsTable.php');
 	require_once(__DIR__ . '/../src/Users/Schema/UserPermissionsTable.php');
@@ -173,6 +176,21 @@
 			$userID = $this->createVerifiedAccount($users);
 			$this->db->execute('UPDATE user_accounts SET password = ? WHERE id = ?', [\password_hash('hunter22', \PASSWORD_BCRYPT), $userID]);
 
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter22'), '127.0.0.1')->status);
+		}
+
+		/**
+		 * Test that a login with a hash of an old algorithm or cost stores a hash of the current algorithm, and the password still works.
+		 */
+		public function testLoginRehashesOldHash() {
+			$users = $this->createManager();
+			$userID = $this->createVerifiedAccount($users);
+			$oldHash = \password_hash('hunter22', \PASSWORD_BCRYPT, ['cost' => 4]);
+			$this->db->execute('UPDATE user_accounts SET password = ? WHERE id = ?', [$oldHash, $userID]);
+
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter22'), '127.0.0.1')->status);
+			$hash = (string) $this->db->getValue('SELECT password FROM user_accounts WHERE id = ?', [$userID]);
+			$this->assertFalse(Password::needsRehash($hash, \defined('PASSWORD_ARGON2ID') ? \PASSWORD_ARGON2ID : \PASSWORD_BCRYPT));
 			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter22'), '127.0.0.1')->status);
 		}
 
@@ -403,6 +421,158 @@
 
 			$this->assertSame(PasswordResetStatus::INVALID_PASSWORD, $users->applyPasswordReset($this->mailer->resetToken, new Password('short'))->status);
 			$this->assertSame(PasswordResetStatus::SUCCESS, $users->applyPasswordReset($this->mailer->resetToken, new Password('newpass1'))->status);
+		}
+
+		/**
+		 * Test that a password reset ends all sessions of the account.
+		 */
+		public function testPasswordResetEndsSessions() {
+			$users = $this->createManager();
+			$userID = $this->createVerifiedAccount($users);
+			$sessions = new UserSessionManager($this->db);
+			$session = $sessions->create($userID);
+			$users->requestPasswordReset('foo@bar.net', '127.0.0.1');
+
+			$users->applyPasswordReset($this->mailer->resetToken, new Password('newpass1'));
+			$this->assertNull($sessions->get($session->sessionID));
+		}
+
+		/**
+		 * Test that a password reset sends one password change notification.
+		 */
+		public function testPasswordResetSendsNotification() {
+			$users = $this->createManager();
+			$this->createVerifiedAccount($users);
+			$users->requestPasswordReset('foo@bar.net', '127.0.0.1');
+
+			$users->applyPasswordReset($this->mailer->resetToken, new Password('newpass1'));
+			$this->assertSame(1, $this->mailer->changedCount);
+		}
+
+		/**
+		 * Test that a password change with the correct current password sets the new password.
+		 */
+		public function testChangePasswordSetsNewPassword() {
+			$users = $this->createManager();
+			$userID = $this->createVerifiedAccount($users);
+
+			$this->assertSame(PasswordChangeStatus::SUCCESS, $users->changePassword($userID, new Password('hunter22'), new Password('newpass1')));
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('newpass1'), '127.0.0.1')->status);
+			$this->assertSame(LoginStatus::INVALID_PASSWORD, $users->verifyLogin('foo@bar.net', new Password('hunter22'), '127.0.0.1')->status);
+		}
+
+		/**
+		 * Test that a password change ends all sessions of the account.
+		 */
+		public function testChangePasswordEndsSessions() {
+			$users = $this->createManager();
+			$userID = $this->createVerifiedAccount($users);
+			$sessions = new UserSessionManager($this->db);
+			$first = $sessions->create($userID);
+			$second = $sessions->create($userID);
+
+			$users->changePassword($userID, new Password('hunter22'), new Password('newpass1'));
+			$this->assertNull($sessions->get($first->sessionID));
+			$this->assertNull($sessions->get($second->sessionID));
+		}
+
+		/**
+		 * Test that a password change sends one password change notification.
+		 */
+		public function testChangePasswordSendsNotification() {
+			$users = $this->createManager();
+			$userID = $this->createVerifiedAccount($users);
+
+			$users->changePassword($userID, new Password('hunter22'), new Password('newpass1'));
+			$this->assertSame(1, $this->mailer->changedCount);
+		}
+
+		/**
+		 * Test that a password change removes the forced reset flag, so the account can log in.
+		 */
+		public function testChangePasswordClearsForcedReset() {
+			$users = $this->createManager();
+			$userID = $this->createVerifiedAccount($users);
+			$users->setFlag($userID, UserAccountFlags::FORCE_PASSWORD_RESET, true);
+
+			$users->changePassword($userID, new Password('hunter22'), new Password('newpass1'));
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('newpass1'), '127.0.0.1')->status);
+		}
+
+		/**
+		 * Test that a password change makes the open password reset token invalid.
+		 */
+		public function testChangePasswordInvalidatesResetToken() {
+			$users = $this->createManager();
+			$userID = $this->createVerifiedAccount($users);
+			$users->requestPasswordReset('foo@bar.net', '127.0.0.1');
+
+			$users->changePassword($userID, new Password('hunter22'), new Password('newpass1'));
+			$this->assertSame(PasswordResetStatus::INVALID_TOKEN, $users->applyPasswordReset($this->mailer->resetToken, new Password('otherpass'))->status);
+		}
+
+		/**
+		 * Test that a password change with an incorrect current password gives INVALID_PASSWORD and changes nothing.
+		 */
+		public function testChangePasswordWithIncorrectPasswordChangesNothing() {
+			$users = $this->createManager();
+			$userID = $this->createVerifiedAccount($users);
+			$sessions = new UserSessionManager($this->db);
+			$session = $sessions->create($userID);
+
+			$this->assertSame(PasswordChangeStatus::INVALID_PASSWORD, $users->changePassword($userID, new Password('wrong'), new Password('newpass1')));
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter22'), '127.0.0.1')->status);
+			$this->assertNotNull($sessions->get($session->sessionID));
+			$this->assertSame(0, $this->mailer->changedCount);
+		}
+
+		/**
+		 * Test that a new password outside the password policy gives INVALID_NEW_PASSWORD and keeps the current password.
+		 */
+		public function testChangePasswordWithInvalidNewPasswordKeepsPassword() {
+			$users = $this->createManager();
+			$userID = $this->createVerifiedAccount($users);
+
+			$this->assertSame(PasswordChangeStatus::INVALID_NEW_PASSWORD, $users->changePassword($userID, new Password('hunter22'), new Password('short')));
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter22'), '127.0.0.1')->status);
+		}
+
+		/**
+		 * Test that a password change after the maximum number of incorrect current passwords is throttled, also with the correct password.
+		 */
+		public function testChangePasswordIsThrottledAfterMaxAttempts() {
+			$users = $this->createManager();
+			$userID = $this->createVerifiedAccount($users);
+			for ($i = 0; $i < UserManager::LOGIN_MAX_ATTEMPTS; $i++)
+				$this->assertSame(PasswordChangeStatus::INVALID_PASSWORD, $users->changePassword($userID, new Password('wrong'), new Password('newpass1')));
+
+			$this->assertSame(PasswordChangeStatus::THROTTLED, $users->changePassword($userID, new Password('hunter22'), new Password('newpass1')));
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter22'), '127.0.0.1')->status);
+		}
+
+		/**
+		 * Test that a correct password change clears the count of incorrect current passwords.
+		 */
+		public function testChangePasswordClearsAttempts() {
+			$users = $this->createManager();
+			$userID = $this->createVerifiedAccount($users);
+			for ($i = 1; $i < UserManager::LOGIN_MAX_ATTEMPTS; $i++)
+				$users->changePassword($userID, new Password('wrong'), new Password('newpass1'));
+
+			$this->assertSame(PasswordChangeStatus::SUCCESS, $users->changePassword($userID, new Password('hunter22'), new Password('newpass1')));
+			for ($i = 0; $i < UserManager::LOGIN_MAX_ATTEMPTS; $i++)
+				$this->assertSame(PasswordChangeStatus::INVALID_PASSWORD, $users->changePassword($userID, new Password('wrong'), new Password('newpass2')));
+		}
+
+		/**
+		 * Test that a password change for an OAuth account gives OAUTH_ACCOUNT.
+		 */
+		public function testChangePasswordOfOAuthAccountIsRejected() {
+			$users = $this->createManager();
+			$this->db->execute('INSERT INTO user_accounts (email, password, flags, registered) VALUES (?, ?, ?, ?)', ['oauth@bar.net', '', UserAccountFlags::OAUTH_ACCOUNT, \time()]);
+			$userID = (int) $this->db->getLastInsertID();
+
+			$this->assertSame(PasswordChangeStatus::OAUTH_ACCOUNT, $users->changePassword($userID, new Password(''), new Password('newpass1')));
 		}
 
 		/**
@@ -649,6 +819,7 @@
 				public string $token = '';
 				public string $code = '';
 				public string $resetToken = '';
+				public int $changedCount = 0;
 
 				public function sendVerificationCode(int $userID, string $email, string $token, string $code): void {
 					$this->token = $token;
@@ -657,6 +828,10 @@
 
 				public function sendPasswordReset(int $userID, string $email, string $token): void {
 					$this->resetToken = $token;
+				}
+
+				public function sendPasswordChanged(int $userID, string $email): void {
+					$this->changedCount++;
 				}
 			};
 

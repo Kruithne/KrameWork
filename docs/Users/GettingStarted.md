@@ -13,11 +13,11 @@ The user system gives accounts, logins, sessions, account verification, password
 
 class | purpose
 --- | ---
-[UserManager](UserManager.md) | Register accounts, check logins, verify accounts, reset passwords, set flags and permissions.
+[UserManager](UserManager.md) | Register accounts, check logins, verify accounts, change and reset passwords, set flags and permissions.
 [UserSessionManager](UserSessionManager.md) | Start, find and end sessions. A cookie identifies the session.
 [OAuthManager](OAuthManager.md) | Log in with Google, Microsoft or another OpenID Connect provider.
 [UserThrottle](UserThrottle.md) | Count attempts in a time window. `UserManager` uses it to limit failed logins, registrations and password reset requests.
-[IUserMailer](IUserMailer.md) | The application implements this to send verification codes and password reset tokens.
+[IUserMailer](IUserMailer.md) | The application implements this to send verification codes, password reset tokens and password change notifications.
 [UserTables](UserTables.md) | The managed tables of the user system.
 
 KrameWork has no router. The examples use one PHP file for each endpoint. Each endpoint includes `bootstrap.php`.
@@ -76,6 +76,10 @@ ___
 
 		public function sendPasswordReset(int $userID, string $email, string $token): void {
 			$this->send($email, 'Reset your password', 'Reset your password at https://bar.net/reset?token=' . $token);
+		}
+
+		public function sendPasswordChanged(int $userID, string $email): void {
+			$this->send($email, 'Your password changed', 'Your password changed. If you did not change it, reset your password at https://bar.net/reset');
 		}
 
 		private function send(string $email, string $subject, string $body): void {
@@ -260,7 +264,7 @@ The mailer sends the token only for an account that exists. If the mailer sends 
 	respond(['success' => true]);
 ```
 
-A password reset does not end the sessions of the account. The apply endpoint ends them with `endAll()`. A password outside the password policy gives `INVALID_PASSWORD`, and the token stays valid.
+A password outside the password policy gives `INVALID_PASSWORD`, and the token stays valid.
 ```php
 <?php
 	// reset-apply.php
@@ -279,8 +283,46 @@ A password reset does not end the sessions of the account. The apply endpoint en
 	if ($result->status !== PasswordResetStatus::SUCCESS)
 		respond(['error' => 'Invalid or expired link']);
 
-	$sessions->endAll($result->userID);
 	respond(['success' => true]);
+```
+
+#### Change a password
+`changePassword()` deletes all sessions of the account, also the current session. Start a new session after `SUCCESS`, so the user stays logged in.
+```php
+<?php
+	// change-password.php
+	use KrameWork\HTTP\HTTPContext;
+	use KrameWork\Security\Password;
+	use KrameWork\Users\PasswordChangeStatus;
+
+	require_once(__DIR__ . '/bootstrap.php');
+
+	$session = $sessions->getCurrent();
+	if ($session === null) {
+		\http_response_code(401);
+		respond(['error' => 'Not logged in']);
+	}
+
+	[$current, $new] = HTTPContext::getFormDataValues('current_password', 'new_password');
+	$status = $users->changePassword($session->userID, new Password((string) $current), new Password((string) $new));
+
+	switch ($status) {
+		case PasswordChangeStatus::SUCCESS:
+			$sessions->start($session->userID);
+			respond(['success' => true]);
+
+		case PasswordChangeStatus::INVALID_PASSWORD:
+			respond(['error' => 'Incorrect current password']);
+
+		case PasswordChangeStatus::INVALID_NEW_PASSWORD:
+			respond(['error' => 'Password must have at least 8 characters']);
+
+		case PasswordChangeStatus::THROTTLED:
+			respond(['error' => 'Too many attempts. Try again later.']);
+
+		default:
+			respond(['error' => 'This account has no password']);
+	}
 ```
 
 #### Log in with OAuth
@@ -371,7 +413,7 @@ $sessions->endAll($userID);
 ___
 ### Application tasks
 The user system does not do these tasks. The application must do them:
-* Limit the rate of requests to the verify endpoint. `UserManager` limits failed logins, registrations, password reset requests and the mails it sends. To limit other endpoints, use [UserThrottle](UserThrottle.md).
+* Limit the rate of requests to the verify endpoint. `UserManager` limits failed logins, registrations, password reset requests, password changes and the mails it sends. To limit other endpoints, use [UserThrottle](UserThrottle.md).
 * Behind a reverse proxy, give the address of the client to `verifyLogin()`, `register()` and `requestPasswordReset()`, not the address of the proxy.
 * `UserManager` checks the e-mail address and the password policy. Check other input, such as profile data, before the application stores it.
 * If the application must not show which e-mail addresses have accounts, give the same response for `EMAIL_IN_USE` and `SUCCESS` of `register()`.

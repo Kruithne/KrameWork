@@ -27,6 +27,10 @@ class MyMailer implements IUserMailer
 	public function sendPasswordReset(int $userID, string $email, string $token): void {
 		// send a link with the token, for example https://bar.net/reset?token=...
 	}
+
+	public function sendPasswordChanged(int $userID, string $email): void {
+		// tell the user that the password changed, and what to do if they did not change it
+	}
 }
 ```
 ___
@@ -48,3 +52,10 @@ parameter | type | description
 `$userID` | `int` | ID of the user account.
 `$email` | `string` | E-mail address of the user account.
 `$token` | `string` | Password reset token.
+##### > sendPasswordChanged() : `void`
+Tell a user that the password of the account changed. `UserManager` calls it after a successful `changePassword()` or `applyPasswordReset()`.
+
+parameter | type | description
+--- | --- | ---
+`$userID` | `int` | ID of the user account.
+`$email` | `string` | E-mail address of the user account.

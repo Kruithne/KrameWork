@@ -63,6 +63,18 @@
 		}
 
 		/**
+		 * Check if a hash does not match an algorithm and its default cost.
+		 *
+		 * @api needsRehash
+		 * @param string $hash Stored hash.
+		 * @param string $algorithm Algorithm for new hashes.
+		 * @return bool True if the hash must be replaced with a new hash.
+		 */
+		public static function needsRehash(string $hash, string $algorithm = \PASSWORD_DEFAULT): bool {
+			return \password_needs_rehash($hash, $algorithm);
+		}
+
+		/**
 		 * Get the length of this password.
 		 *
 		 * @api length

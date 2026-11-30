@@ -7,19 +7,19 @@
 
 ___
 ### Overview
-`UserManager` registers and deletes user accounts, checks logins, verifies accounts, resets passwords and checks permissions.
+`UserManager` registers and deletes user accounts, checks logins, verifies accounts, changes and resets passwords and checks permissions.
 
 `UserManager` uses a `Database` connection that contains the user tables. See [UserTables](UserTables.md). The SQL works on MySQL, PostgreSQL, SQLite and SQL Server.
 
-`UserManager` does not send mail itself. It gives verification codes and password reset tokens to an [IUserMailer](IUserMailer.md) that the application supplies.
+`UserManager` does not send mail itself. It gives verification codes, password reset tokens and password change notifications to an [IUserMailer](IUserMailer.md) that the application supplies.
 
 `UserManager` does not start sessions. Use [UserSessionManager](UserSessionManager.md) to start a session after a successful login.
 
-`verifyLogin()`, `register()` and `requestPasswordReset()` limit attempts with a [UserThrottle](UserThrottle.md). `UserManager` does not limit the rate of other requests. Limit the rate of the verify endpoint in the application.
+`verifyLogin()`, `register()`, `requestPasswordReset()` and `changePassword()` limit attempts with a [UserThrottle](UserThrottle.md). `UserManager` does not limit the rate of other requests. Limit the rate of the verify endpoint in the application.
 
 User IDs are auto-increment integers. E-mail addresses are trimmed and changed to lower case.
 
-`register()` checks the e-mail address and the password. `applyPasswordReset()` checks the password. See [Input checks](#input-checks). The application does not have to do these checks itself.
+`register()` checks the e-mail address and the password. `applyPasswordReset()` and `changePassword()` check the new password. See [Input checks](#input-checks). The application does not have to do these checks itself.
 ___
 ### Examples
 Register an account:
@@ -56,9 +56,14 @@ $users->requestPasswordReset($email, HTTPContext::getRemoteAddress());
 
 // later, with the token from the mail
 $result = $users->applyPasswordReset($token, new Password($newPassword));
+```
 
-if ($result->status === PasswordResetStatus::SUCCESS)
-	$sessions->endAll($result->userID);
+Change a password:
+```php
+$status = $users->changePassword($session->userID, new Password($currentPassword), new Password($newPassword));
+
+if ($status === PasswordChangeStatus::SUCCESS)
+	$sessions->start($session->userID);
 ```
 
 Check a permission:
@@ -83,7 +88,7 @@ The user tables hold only the columns that the user system uses. Keep applicatio
 ### Input checks
 `register()` checks the e-mail address after it is trimmed and changed to lower case. The address must pass `FILTER_VALIDATE_EMAIL` and have at most 254 characters.
 
-The password policy applies to `register()` and `applyPasswordReset()`. Call `isValidPassword()` to check a password before the call.
+The password policy applies to `register()`, `applyPasswordReset()` and the new password of `changePassword()`. Call `isValidPassword()` to check a password before the call.
 * The password must have at least `PASSWORD_MIN_LENGTH` (8) characters. Each Unicode character counts as one.
 * The password must have at most `PASSWORD_MAX_LENGTH` (1024) bytes. If PHP has no Argon2id support, the maximum is 72 bytes, because bcrypt ignores the bytes after 72.
 * If PHP has no Argon2id support, the password must not contain a NUL byte, because bcrypt cannot hash it.
@@ -91,6 +96,31 @@ The password policy applies to `register()` and `applyPasswordReset()`. Call `is
 
 ### Password hashes
 New password hashes use Argon2id with the default cost parameters of PHP. If PHP has no Argon2id support, they use bcrypt. Old bcrypt hashes still verify.
+
+After a correct password, `verifyLogin()` checks the stored hash with `Password::needsRehash()`. If the hash uses an old algorithm or cost, `verifyLogin()` stores a new hash. This also occurs when the result is `ACCOUNT_DISABLED`, `REQUIRES_PASSWORD_RESET` or `REQUIRES_VERIFICATION`.
+
+### Password change
+`changePassword()` changes the password of a logged in user. The user must give the current password. The checks run in this order: account, OAuth account, new password policy, throttle, current password.
+
+Each check of the current password counts for the user ID. More than `LOGIN_MAX_ATTEMPTS` (5) checks in `LOGIN_ATTEMPT_WINDOW` (900) seconds give `THROTTLED`. A `THROTTLED` attempt does no password check. A success clears the counter.
+
+A success does these steps in one transaction:
+* Store the new hash.
+* Remove the `FORCE_PASSWORD_RESET` flag.
+* Delete the password reset token of the account.
+* Delete all sessions of the account, also the session of the current request.
+
+After the transaction, `changePassword()` sends a notification with `IUserMailer::sendPasswordChanged()`. Call `UserSessionManager::start()` after `SUCCESS` to give the current client a new session.
+
+### Password change status
+status | description
+--- | ---
+`SUCCESS` | The password was changed. All sessions of the account were deleted.
+`NO_ACCOUNT` | No account has the ID.
+`OAUTH_ACCOUNT` | The account is an OAuth account and has no password.
+`INVALID_PASSWORD` | The current password is incorrect, or cannot be hashed. Nothing was changed.
+`INVALID_NEW_PASSWORD` | The new password is outside the password policy. See [Input checks](#input-checks). The attempt was not counted.
+`THROTTLED` | The user ID has too many checks of the current password. The password was not checked.
 
 ### Verification
 A new account has the `REQUIRES_VERIFICATION` flag. `register()` sends an eight-digit code and a verification token to the mailer. A correct code removes the flag. A successful password reset also removes the flag, because the reset token was sent to the e-mail address.
@@ -153,7 +183,7 @@ status | description
 `TOKEN_EXPIRED` | The token is older than `RESET_LIFETIME` (3600) seconds.
 `INVALID_PASSWORD` | The new password is outside the password policy. The token was not used and stays valid.
 
-> **Note**: A password reset does not end the sessions of the account. To end them, call `UserSessionManager::endAll()`.
+> **Note**: A successful password reset deletes all sessions of the account and sends a notification with `IUserMailer::sendPasswordChanged()`.
 ___
 ### Functions
 ##### > __construct() : `void`
@@ -162,7 +192,7 @@ UserManager constructor.
 parameter | type | description
 --- | --- | ---
 `$db` | `Generic` | Database that contains the user tables.
-`$mailer` | `IUserMailer` | Sends verification codes and password reset tokens.
+`$mailer` | `IUserMailer` | Sends verification codes, password reset tokens and password change notifications.
 ##### > register() : `RegisterResult`
 Register a user account that requires verification, and send the verification code. The checks run in this order: throttle, e-mail address, password, insert. The result has a `status` (`RegisterStatus`) and a `userID`. `userID` is set only for `SUCCESS`. See [Register status](#register-status).
 
@@ -194,7 +224,7 @@ parameter | type | description
 --- | --- | ---
 `$email` | `string` | E-mail address to check.
 ##### > verifyLogin() : `LoginResult`
-Check the e-mail address and password of a login attempt. This does not start a session. Each attempt that is not throttled does one password hash operation, so the response time does not show if an account exists. A password that cannot be hashed gives `INVALID_PASSWORD` with no hash operation. The result has a `status` (`LoginStatus`) and a `userID`. See [Login throttle](#login-throttle).
+Check the e-mail address and password of a login attempt. This does not start a session. Each attempt that is not throttled does one password hash operation, so the response time does not show if an account exists. A password that cannot be hashed gives `INVALID_PASSWORD` with no hash operation. A correct password with a hash of an old algorithm or cost gets a new hash. See [Password hashes](#password-hashes). The result has a `status` (`LoginStatus`) and a `userID`. See [Login throttle](#login-throttle).
 
 parameter | type | description
 --- | --- | ---
@@ -235,12 +265,20 @@ parameter | type | description
 --- | --- | ---
 `$userID` | `int` | ID of the user account.
 ##### > applyPasswordReset() : `PasswordResetResult`
-Set a new password with a password reset token. This removes the `FORCE_PASSWORD_RESET` and `REQUIRES_VERIFICATION` flags, deletes the open verification of the account, and clears the login counter of the e-mail address of the account. A token can be used one time. A password outside the password policy gives `INVALID_PASSWORD` and does not use the token. The result has a `status` (`PasswordResetStatus`: `SUCCESS`, `INVALID_PASSWORD`, `INVALID_TOKEN` or `TOKEN_EXPIRED`) and a `userID`. `userID` is set only for `SUCCESS`.
+Set a new password with a password reset token. This removes the `FORCE_PASSWORD_RESET` and `REQUIRES_VERIFICATION` flags, deletes the open verification and all sessions of the account, and clears the login counter of the e-mail address of the account. After the transaction, it sends a notification with `IUserMailer::sendPasswordChanged()`. A token can be used one time. A password outside the password policy gives `INVALID_PASSWORD` and does not use the token. The result has a `status` (`PasswordResetStatus`: `SUCCESS`, `INVALID_PASSWORD`, `INVALID_TOKEN` or `TOKEN_EXPIRED`) and a `userID`. `userID` is set only for `SUCCESS`.
 
 parameter | type | description
 --- | --- | ---
 `$token` | `string` | Password reset token.
 `$password` | `Password` | New password.
+##### > changePassword() : `PasswordChangeStatus`
+Change the password of an account with the current password. A success removes the `FORCE_PASSWORD_RESET` flag, deletes the password reset token and all sessions of the account, and sends a notification. Start a new session for the current client after `SUCCESS`. See [Password change](#password-change).
+
+parameter | type | description
+--- | --- | ---
+`$userID` | `int` | ID of the user account.
+`$current` | `Password` | Current password of the account.
+`$new` | `Password` | New password.
 ##### > setFlag() : `void`
 Set or clear a flag on an account. See [UserAccountFlags](UserAccountFlags.md).
 
