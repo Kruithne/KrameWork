@@ -32,6 +32,16 @@
 		}
 
 		/**
+		 * Get the name of the request header that contains the signature.
+		 *
+		 * @api getSignatureHeader
+		 * @return string
+		 */
+		public function getSignatureHeader(): string {
+			return $this->header;
+		}
+
+		/**
 		 * Check a signature against a raw request body.
 		 *
 		 * @api verify

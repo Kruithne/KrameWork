@@ -5,4 +5,5 @@ parameters:
 		- src
 	universalObjectCratesClasses:
 		- KrameWork\HTTP\Request\WebRequest
+		- KrameWork\MVC\Template
 		- KrameWork\Reporting\HTMLReport\HTMLReportTemplate

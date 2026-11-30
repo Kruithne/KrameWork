@@ -60,6 +60,8 @@ parameter | type | description
 exception | reason
 --- | ---
 `InvalidArgumentException` | The secret is empty.
+##### > getSignatureHeader() : `string`
+Get the name of the request header that contains the signature.
 ##### > verify() : `bool`
 Check a signature against a raw request body. Returns false if the signature is null or does not match.
 
