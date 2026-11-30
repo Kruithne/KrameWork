@@ -48,6 +48,8 @@ KrameWork is an OOP PHP toolkit for building websites and scripts. It provides i
 	- [JSONRequest](docs/HTTP/Request/JSONRequest.md)
 - **Mailing**
 	- [Mail](docs/Mailing/Mail.md)
+	- [MailTemplate](docs/Mailing/MailTemplate.md)
+	- [MailTemplateLoader](docs/Mailing/MailTemplateLoader.md)
 	- [AttachmentFile](docs/Mailing/AttachmentFile.md)
 	- [EncodedContent](docs/Mailing/EncodedContent.md)
 	- [RecipientCollection](docs/Mailing/RecipientCollection.md)
