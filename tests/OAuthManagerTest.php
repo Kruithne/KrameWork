@@ -1,29 +1,22 @@
 <?php
 	use KrameWork\Database\ConnectionString;
 	use KrameWork\Database\Database;
-	use KrameWork\Database\Schema\SQLiteMetaTable;
+	use KrameWork\Database\Schema\SchemaManager;
 	use KrameWork\Security\Password;
 	use KrameWork\Users\IUserMailer;
 	use KrameWork\Users\OAuth\OAuthManager;
 	use KrameWork\Users\OAuth\OAuthProvider;
 	use KrameWork\Users\OAuth\OAuthResult;
 	use KrameWork\Users\OAuth\OAuthStatus;
-	use KrameWork\Users\Schema\OAuthAccountsTable;
-	use KrameWork\Users\Schema\OAuthStatesTable;
 	use KrameWork\Users\Schema\DatabaseType;
-	use KrameWork\Users\Schema\UserAccountsTable;
-	use KrameWork\Users\Schema\UserVerificationCodesTable;
 	use KrameWork\Users\UserAccountFlags;
 	use KrameWork\Users\UserManager;
 
 	require_once(__DIR__ . '/../src/Database/Database.php');
-	require_once(__DIR__ . '/../src/Database/Schema/SQLiteMetaTable.php');
+	require_once(__DIR__ . '/../src/Database/Schema/SchemaManager.php');
+	require_once(__DIR__ . '/../src/Users/Schema/DatabaseType.php');
 	require_once(__DIR__ . '/../src/Users/UserManager.php');
 	require_once(__DIR__ . '/../src/Users/OAuth/OAuthManager.php');
-	require_once(__DIR__ . '/../src/Users/Schema/OAuthAccountsTable.php');
-	require_once(__DIR__ . '/../src/Users/Schema/OAuthStatesTable.php');
-	require_once(__DIR__ . '/../src/Users/Schema/UserAccountsTable.php');
-	require_once(__DIR__ . '/../src/Users/Schema/UserVerificationCodesTable.php');
 
 	class OAuthManagerTest extends PHPUnit\Framework\TestCase
 	{
@@ -644,11 +637,7 @@
 					return parent::beginTransaction();
 				}
 			};
-			$meta = new SQLiteMetaTable($db);
-			(new UserAccountsTable($db, $meta, DatabaseType::SQLITE))->create();
-			(new UserVerificationCodesTable($db, $meta))->create();
-			(new OAuthAccountsTable($db, $meta))->create();
-			(new OAuthStatesTable($db, $meta))->create();
+			(new SchemaManager($db))->update('users', DatabaseType::SQLITE->getSchemaDirectory());
 
 			$mailer = new class implements IUserMailer {
 				public function sendVerificationCode(int $userID, string $email, string $token, string $code): void {}

@@ -27,6 +27,13 @@ parameter | type | description
 `$sql` | `string` | An SQL query statement
 `$param` | `array` | An array of values to inject in the statement
 
+##### > executeScript() : `void`
+Execute an SQL script that can contain more than one statement. The script has no parameters.
+
+parameter | type | description
+--- | --- | ---
+`$sql` | `string` | One or more SQL statements
+
 ##### > getColumn() : `array`
 Execute a query and return the first column of each row
 

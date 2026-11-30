@@ -1,7 +1,7 @@
 <?php
 	use KrameWork\Database\ConnectionString;
 	use KrameWork\Database\Database;
-	use KrameWork\Database\Schema\SQLiteMetaTable;
+	use KrameWork\Database\Schema\SchemaManager;
 	use KrameWork\Security\Password;
 	use KrameWork\Users\IUserMailer;
 	use KrameWork\Users\LoginStatus;
@@ -9,14 +9,6 @@
 	use KrameWork\Users\PasswordResetStatus;
 	use KrameWork\Users\RegisterStatus;
 	use KrameWork\Users\Schema\DatabaseType;
-	use KrameWork\Users\Schema\OAuthAccountsTable;
-	use KrameWork\Users\Schema\OAuthStatesTable;
-	use KrameWork\Users\Schema\UserAccountsTable;
-	use KrameWork\Users\Schema\UserPermissionsTable;
-	use KrameWork\Users\Schema\UserResetTokensTable;
-	use KrameWork\Users\Schema\UserSessionsTable;
-	use KrameWork\Users\Schema\UserThrottlesTable;
-	use KrameWork\Users\Schema\UserVerificationCodesTable;
 	use KrameWork\Users\SendCodeStatus;
 	use KrameWork\Users\UserAccountFlags;
 	use KrameWork\Users\UserManager;
@@ -24,17 +16,10 @@
 	use KrameWork\Users\VerificationStatus;
 
 	require_once(__DIR__ . '/../src/Database/Database.php');
-	require_once(__DIR__ . '/../src/Database/Schema/SQLiteMetaTable.php');
+	require_once(__DIR__ . '/../src/Database/Schema/SchemaManager.php');
+	require_once(__DIR__ . '/../src/Users/Schema/DatabaseType.php');
 	require_once(__DIR__ . '/../src/Users/UserManager.php');
 	require_once(__DIR__ . '/../src/Users/UserSessionManager.php');
-	require_once(__DIR__ . '/../src/Users/Schema/OAuthAccountsTable.php');
-	require_once(__DIR__ . '/../src/Users/Schema/OAuthStatesTable.php');
-	require_once(__DIR__ . '/../src/Users/Schema/UserAccountsTable.php');
-	require_once(__DIR__ . '/../src/Users/Schema/UserPermissionsTable.php');
-	require_once(__DIR__ . '/../src/Users/Schema/UserResetTokensTable.php');
-	require_once(__DIR__ . '/../src/Users/Schema/UserSessionsTable.php');
-	require_once(__DIR__ . '/../src/Users/Schema/UserThrottlesTable.php');
-	require_once(__DIR__ . '/../src/Users/Schema/UserVerificationCodesTable.php');
 
 	class UserManagerTest extends PHPUnit\Framework\TestCase
 	{
@@ -832,15 +817,7 @@
 					return parent::beginTransaction();
 				}
 			};
-			$meta = new SQLiteMetaTable($db);
-			(new UserAccountsTable($db, $meta, DatabaseType::SQLITE))->create();
-			(new UserVerificationCodesTable($db, $meta))->create();
-			(new UserResetTokensTable($db, $meta))->create();
-			(new UserPermissionsTable($db, $meta))->create();
-			(new UserSessionsTable($db, $meta))->create();
-			(new OAuthAccountsTable($db, $meta))->create();
-			(new OAuthStatesTable($db, $meta))->create();
-			(new UserThrottlesTable($db, $meta))->create();
+			(new SchemaManager($db))->update('users', DatabaseType::SQLITE->getSchemaDirectory());
 
 			$this->mailer = new class implements IUserMailer {
 				public string $token = '';

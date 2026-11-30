@@ -127,6 +127,28 @@
 		}
 
 		/**
+		 * Execute an SQL script that can contain more than one statement
+		 * On MySQL, the script runs as a query and each result set is read, so an error in a later statement throws an exception.
+		 * @api executeScript
+		 * @param string $sql One or more SQL statements
+		 * @throws \Exception If the script fails
+		 */
+		function executeScript(string $sql): void {
+			$this->lastQuery = null;
+			if ($this->pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) !== 'mysql') {
+				$this->pdo->exec($sql);
+				return;
+			}
+
+			$query = $this->pdo->query($sql);
+			if ($query === false)
+				throw new \Exception('Unable to execute script');
+
+			$this->lastQuery = $query;
+			while ($query->nextRowset());
+		}
+
+		/**
 		 * Return the last error for this database connection
 		 * For query-specific errors, use getLastQueryError().
 		 * @return array{0: string, 1: int|null, 2: string|null}

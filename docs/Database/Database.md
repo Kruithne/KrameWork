@@ -44,6 +44,13 @@ parameter | type | description
 `$sql` | `string` | An SQL query statement
 `$param` | `array` | An array of values to inject in the statement
 
+##### > executeScript() : `void`
+Execute an SQL script that can contain more than one statement. The script has no parameters.
+
+parameter | type | description
+--- | --- | ---
+`$sql` | `string` | One or more SQL statements
+
 ##### > getRow() : `\ArrayObject`
 Execute a query and return the first row as an ArrayObject
 

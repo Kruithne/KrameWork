@@ -96,6 +96,17 @@
 		}
 
 		/**
+		 * Execute an SQL script that can contain more than one statement
+		 * @api executeScript
+		 * @param string $sql One or more SQL statements
+		 */
+		function executeScript(string $sql): void {
+			$this->timer->start();
+			parent::executeScript($sql);
+			$this->log($sql, []);
+		}
+
+		/**
 		 * Log timing information about a completed database statement.
 		 * @internal
 		 * @param string $sql

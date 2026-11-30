@@ -1,0 +1,12 @@
+CREATE TABLE user_accounts (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, email VARCHAR(254) NOT NULL UNIQUE, password VARCHAR(255) NOT NULL, flags INTEGER NOT NULL, registered BIGINT NOT NULL);
+CREATE TABLE user_verification_codes (token VARCHAR(64) NOT NULL PRIMARY KEY, user_id BIGINT NOT NULL UNIQUE, code VARCHAR(64) NOT NULL, attempts INTEGER NOT NULL, last_sent BIGINT NOT NULL, created BIGINT NOT NULL);
+CREATE TABLE user_reset_tokens (user_id BIGINT NOT NULL PRIMARY KEY, reset_token VARCHAR(64) NOT NULL UNIQUE, reset_sent BIGINT NOT NULL);
+CREATE TABLE user_permissions (user_id BIGINT NOT NULL, permission INTEGER NOT NULL, PRIMARY KEY (user_id, permission));
+CREATE TABLE user_sessions (session_id VARCHAR(64) NOT NULL PRIMARY KEY, user_id BIGINT NOT NULL, created BIGINT NOT NULL, updated BIGINT NOT NULL, last_active BIGINT NOT NULL);
+CREATE INDEX user_sessions_user_id ON user_sessions (user_id);
+CREATE TABLE user_throttles (throttle_key VARCHAR(64) NOT NULL PRIMARY KEY, hits INTEGER NOT NULL, expires BIGINT NOT NULL);
+CREATE INDEX user_throttles_expires ON user_throttles (expires);
+CREATE TABLE oauth_accounts (provider VARCHAR(50) NOT NULL, provider_user_id VARCHAR(255) NOT NULL, user_id BIGINT NOT NULL, linked BIGINT NOT NULL, PRIMARY KEY (provider, provider_user_id));
+CREATE INDEX oauth_accounts_user_id ON oauth_accounts (user_id);
+CREATE TABLE oauth_states (state VARCHAR(64) NOT NULL PRIMARY KEY, provider VARCHAR(50) NOT NULL, redirect_uri VARCHAR(500) NOT NULL, created BIGINT NOT NULL, code_verifier VARCHAR(64) NOT NULL, user_id BIGINT NULL);
+CREATE INDEX oauth_states_created ON oauth_states (created);

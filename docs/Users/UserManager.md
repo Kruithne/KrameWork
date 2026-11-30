@@ -81,7 +81,7 @@ $users->deleteAccount($userID);
 ```
 
 ### Application data
-The user tables hold only the columns that the user system uses. Keep application data, such as names, in an application table with a `user_id` column. Make a `ManagedTable` for that table.
+The user tables hold only the columns that the user system uses. Keep application data, such as names, in an application table with a `user_id` column. Add a revision file for that table to the application track. See [SchemaManager](../Database/SchemaManager.md).
 
 `deleteAccount()` deletes the rows of the account in all user tables, including `user_sessions`, `oauth_accounts` and `oauth_states`. Create all the user tables to use it. It does not delete application data. Delete that data first.
 

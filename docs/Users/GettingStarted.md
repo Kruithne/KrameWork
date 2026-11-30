@@ -19,7 +19,7 @@ class | purpose
 [OAuthManager](OAuthManager.md) | Log in with Google, Microsoft or another OpenID Connect provider.
 [UserThrottle](UserThrottle.md) | Count attempts in a time window. `UserManager` uses it to limit failed logins, password changes, registrations and password reset requests.
 [IUserMailer](IUserMailer.md) | The application implements this to send verification codes, password reset tokens and password change notifications.
-[UserTables](UserTables.md) | The managed tables of the user system.
+[UserTables](UserTables.md) | The tables of the user system.
 
 KrameWork has no router. The examples use one PHP file for each endpoint. Each endpoint includes `bootstrap.php`.
 
@@ -96,49 +96,22 @@ ___
 
 ___
 ### Tables
-`migrate.php` creates and updates the tables. Run it one time for each deploy. `ProfilesTable` is an application table.
+`migrate.php` creates and updates the tables. Run it one time for each deploy. The `schema` directory holds the application revision files. See [SchemaManager](../Database/SchemaManager.md).
 ```php
 <?php
-	use KrameWork\Database\Schema\DatabaseManager;
-	use KrameWork\Database\Schema\MySQLManagedTable;
-	use KrameWork\Database\Schema\MySQLMetaTable;
-	use KrameWork\Database\Schema\TableVersion;
+	use KrameWork\Database\Schema\SchemaManager;
 	use KrameWork\Users\Schema\DatabaseType;
-	use KrameWork\Users\Schema\OAuthAccountsTable;
-	use KrameWork\Users\Schema\OAuthStatesTable;
-	use KrameWork\Users\Schema\UserAccountsTable;
-	use KrameWork\Users\Schema\UserPermissionsTable;
-	use KrameWork\Users\Schema\UserResetTokensTable;
-	use KrameWork\Users\Schema\UserSessionsTable;
-	use KrameWork\Users\Schema\UserThrottlesTable;
-	use KrameWork\Users\Schema\UserVerificationCodesTable;
 
 	require_once(__DIR__ . '/bootstrap.php');
 
-	class ProfilesTable extends MySQLManagedTable
-	{
-		public function getName(): string {
-			return 'profiles';
-		}
+	$schema = new SchemaManager($db);
+	echo $schema->update('users', DatabaseType::MYSQL->getSchemaDirectory()), PHP_EOL;
+	echo $schema->update('app', __DIR__ . '/schema'), PHP_EOL;
+```
 
-		public function versionLog(): array {
-			return [new TableVersion(1, ['CREATE TABLE profiles (user_id BIGINT NOT NULL PRIMARY KEY, first_name VARCHAR(50) NOT NULL, last_name VARCHAR(50) NOT NULL)'])];
-		}
-	}
-
-	$meta = new MySQLMetaTable($db);
-	$manager = new DatabaseManager();
-	$manager->userAccounts = new UserAccountsTable($db, $meta, DatabaseType::MYSQL);
-	$manager->userSessions = new UserSessionsTable($db, $meta);
-	$manager->userVerificationCodes = new UserVerificationCodesTable($db, $meta);
-	$manager->userResetTokens = new UserResetTokensTable($db, $meta);
-	$manager->userPermissions = new UserPermissionsTable($db, $meta);
-	$manager->oauthAccounts = new OAuthAccountsTable($db, $meta);
-	$manager->oauthStates = new OAuthStatesTable($db, $meta);
-	$manager->userThrottles = new UserThrottlesTable($db, $meta);
-	$manager->profiles = new ProfilesTable($db, $meta);
-
-	print_r($manager->updateSchema());
+`schema/001_create_profiles.sql` is an application revision:
+```sql
+CREATE TABLE profiles (user_id BIGINT NOT NULL PRIMARY KEY, first_name VARCHAR(50) NOT NULL, last_name VARCHAR(50) NOT NULL);
 ```
 
 ___

@@ -30,12 +30,9 @@ KrameWork is an OOP PHP toolkit for building websites and scripts. It provides i
 	- [Database](docs/Database/Database.md)
 	- [ConnectionString](docs/Database/ConnectionString.md)
 	- [DatabaseCache](docs/Database/DatabaseCache.md)
-	- [DatabaseManager](docs/Database/DatabaseManager.md)
-	- [IDatabaseManager](docs/Database/IDatabaseManager.md)
 	- [EncryptedConnection](docs/Database/EncryptedConnection.md)
 	- [MonitoredDatabase](docs/Database/MonitoredDatabase.md)
-	- [ManagedTable](docs/Database/ManagedTable.md)
-	- [TableVersion](docs/Database/TableVersion.md)
+	- [SchemaManager](docs/Database/SchemaManager.md)
 - **HTTP**
 	- [HTTPContext](docs/HTTP/HTTPContext.md)
 	- [HTTPHeaders](docs/HTTP/HTTPHeaders.md)

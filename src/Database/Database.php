@@ -93,6 +93,15 @@
 		}
 
 		/**
+		 * Execute an SQL script that can contain more than one statement
+		 * @api executeScript
+		 * @param string $sql One or more SQL statements
+		 */
+		function executeScript(string $sql): void {
+			$this->driver->executeScript($sql);
+		}
+
+		/**
 		 * Return the last error for this database connection
 		 * For query-specific errors, use getLastQueryError().
 		 * @return array{0: string, 1: int|null, 2: string|null}|null

@@ -1,14 +1,14 @@
 <?php
 	use KrameWork\Database\ConnectionString;
 	use KrameWork\Database\Database;
-	use KrameWork\Database\Schema\SQLiteMetaTable;
-	use KrameWork\Users\Schema\UserThrottlesTable;
+	use KrameWork\Database\Schema\SchemaManager;
+	use KrameWork\Users\Schema\DatabaseType;
 	use KrameWork\Users\UserThrottle;
 
 	require_once(__DIR__ . '/../src/Database/Database.php');
-	require_once(__DIR__ . '/../src/Database/Schema/SQLiteMetaTable.php');
+	require_once(__DIR__ . '/../src/Database/Schema/SchemaManager.php');
+	require_once(__DIR__ . '/../src/Users/Schema/DatabaseType.php');
 	require_once(__DIR__ . '/../src/Users/UserThrottle.php');
-	require_once(__DIR__ . '/../src/Users/Schema/UserThrottlesTable.php');
 
 	class UserThrottleTest extends PHPUnit\Framework\TestCase
 	{
@@ -42,7 +42,7 @@
 		 */
 		private function createThrottle(): UserThrottle {
 			$db = $this->db = new Database(new ConnectionString('sqlite::memory:'), Database::DB_DRIVER_PDO);
-			(new UserThrottlesTable($db, new SQLiteMetaTable($db)))->create();
+			(new SchemaManager($db))->update('users', DatabaseType::SQLITE->getSchemaDirectory());
 			return new UserThrottle($db);
 		}
 

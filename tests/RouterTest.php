@@ -1,7 +1,7 @@
 <?php
 	use KrameWork\Database\ConnectionString;
 	use KrameWork\Database\Database;
-	use KrameWork\Database\Schema\SQLiteMetaTable;
+	use KrameWork\Database\Schema\SchemaManager;
 	use KrameWork\HTTP\Router;
 	use KrameWork\HTTP\RouteRequest;
 	use KrameWork\HTTP\RouteResponse;
@@ -10,10 +10,6 @@
 	use KrameWork\Security\Password;
 	use KrameWork\Users\IUserMailer;
 	use KrameWork\Users\Schema\DatabaseType;
-	use KrameWork\Users\Schema\UserAccountsTable;
-	use KrameWork\Users\Schema\UserPermissionsTable;
-	use KrameWork\Users\Schema\UserSessionsTable;
-	use KrameWork\Users\Schema\UserVerificationCodesTable;
 	use KrameWork\Users\UserManager;
 	use KrameWork\Users\UserSession;
 	use KrameWork\Users\UserSessionManager;
@@ -22,13 +18,10 @@
 	require_once(__DIR__ . '/../src/HTTP/Webhook.php');
 	require_once(__DIR__ . '/../src/Runtime/ErrorHandler.php');
 	require_once(__DIR__ . '/../src/Database/Database.php');
-	require_once(__DIR__ . '/../src/Database/Schema/SQLiteMetaTable.php');
+	require_once(__DIR__ . '/../src/Database/Schema/SchemaManager.php');
+	require_once(__DIR__ . '/../src/Users/Schema/DatabaseType.php');
 	require_once(__DIR__ . '/../src/Users/UserManager.php');
 	require_once(__DIR__ . '/../src/Users/UserSessionManager.php');
-	require_once(__DIR__ . '/../src/Users/Schema/UserAccountsTable.php');
-	require_once(__DIR__ . '/../src/Users/Schema/UserPermissionsTable.php');
-	require_once(__DIR__ . '/../src/Users/Schema/UserSessionsTable.php');
-	require_once(__DIR__ . '/../src/Users/Schema/UserVerificationCodesTable.php');
 
 	class RouterTest extends PHPUnit\Framework\TestCase
 	{
@@ -341,11 +334,7 @@
 
 		private function createSessions(): UserSessionManager {
 			$db = new Database(new ConnectionString('sqlite::memory:'), Database::DB_DRIVER_PDO);
-			$meta = new SQLiteMetaTable($db);
-			(new UserAccountsTable($db, $meta, DatabaseType::SQLITE))->create();
-			(new UserVerificationCodesTable($db, $meta))->create();
-			(new UserSessionsTable($db, $meta))->create();
-			(new UserPermissionsTable($db, $meta))->create();
+			(new SchemaManager($db))->update('users', DatabaseType::SQLITE->getSchemaDirectory());
 
 			$mailer = new class implements IUserMailer {
 				public function sendVerificationCode(int $userID, string $email, string $token, string $code): void {}
