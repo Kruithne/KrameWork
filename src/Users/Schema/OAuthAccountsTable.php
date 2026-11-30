@@ -32,8 +32,10 @@
 		 */
 		public function versionLog(): array {
 			return [
-				new TableVersion(1, ['CREATE TABLE oauth_accounts (provider VARCHAR(50) NOT NULL, provider_user_id VARCHAR(255) NOT NULL, user_id BIGINT NOT NULL, linked BIGINT NOT NULL, PRIMARY KEY (provider, provider_user_id))']),
-				new TableVersion(2, ['CREATE INDEX oauth_accounts_user_id ON oauth_accounts (user_id)'])
+				new TableVersion(1, [
+					'CREATE TABLE oauth_accounts (provider VARCHAR(50) NOT NULL, provider_user_id VARCHAR(255) NOT NULL, user_id BIGINT NOT NULL, linked BIGINT NOT NULL, PRIMARY KEY (provider, provider_user_id))',
+					'CREATE INDEX oauth_accounts_user_id ON oauth_accounts (user_id)'
+				])
 			];
 		}
 	}
