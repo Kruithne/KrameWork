@@ -13,7 +13,7 @@ Authentication uses a GitHub personal access token. A fine-grained token with on
 
 By default, the issue title is built from the error with no dynamic data, in the format `{prefix}: {name} in {file}:{line}`, for example `EXCEPTION: PDOException in Database.php:120`. The error message is not included in the title, it is included in the issue body. A callable can be provided to generate the title instead.
 
-To prevent duplicate issues, the dispatcher throttles reports by title. If a report with the same title was raised within the throttle window (default `86400` seconds), the report is not sent. Throttle data is stored in a file in `sys_get_temp_dir()` by default. An `IDataCache` instance (such as `APCu` or `Memcached`) can be provided to store throttle data instead. A throttle of `0` disables throttling.
+To prevent duplicate issues, the dispatcher throttles reports by title. If a report with the same title was raised within the throttle window (default `86400` seconds), the report is not sent. Throttle data is stored in a file in `sys_get_temp_dir()` by default. An `IDataCache` instance (such as `APCu`, `Memcached` or `Redis`) can be provided to store throttle data instead. A throttle of `0` disables throttling.
 
 The issue title and body are always sanitized with `ErrorHandler::sanitize()`, which replaces e-mail addresses and IP addresses.
 

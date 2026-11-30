@@ -16,6 +16,7 @@ KrameWork is an OOP PHP toolkit for building websites and scripts. It provides i
 	- [CacheBuster](docs/Caching/CacheBuster.md)
 	- [FileCache](docs/Caching/FileCache.md)
 	- [Memcached](docs/Caching/Memcached.md)
+	- [Redis](docs/Caching/Redis.md)
 	- [Session](docs/Caching/Session.md)
 - **Data**
 	- [Value](docs/Data/Value.md)
