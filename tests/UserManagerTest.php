@@ -10,6 +10,7 @@
 	use KrameWork\Users\RegisterStatus;
 	use KrameWork\Users\Schema\DatabaseType;
 	use KrameWork\Users\Schema\OAuthAccountsTable;
+	use KrameWork\Users\Schema\OAuthStatesTable;
 	use KrameWork\Users\Schema\UserAccountsTable;
 	use KrameWork\Users\Schema\UserPermissionsTable;
 	use KrameWork\Users\Schema\UserResetTokensTable;
@@ -27,6 +28,7 @@
 	require_once(__DIR__ . '/../src/Users/UserManager.php');
 	require_once(__DIR__ . '/../src/Users/UserSessionManager.php');
 	require_once(__DIR__ . '/../src/Users/Schema/OAuthAccountsTable.php');
+	require_once(__DIR__ . '/../src/Users/Schema/OAuthStatesTable.php');
 	require_once(__DIR__ . '/../src/Users/Schema/UserAccountsTable.php');
 	require_once(__DIR__ . '/../src/Users/Schema/UserPermissionsTable.php');
 	require_once(__DIR__ . '/../src/Users/Schema/UserResetTokensTable.php');
@@ -600,6 +602,19 @@
 		}
 
 		/**
+		 * Test that a verification code that a parallel request used is rejected, so a code verifies one time only.
+		 */
+		public function testParallelVerificationCodeIsSingleUse() {
+			$users = null;
+			$users = $this->createManager(function () use (&$users) {
+				$this->assertSame(VerificationStatus::SUCCESS, $users->checkVerificationCode($this->mailer->token, $this->mailer->code)->status);
+			});
+			$users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1');
+
+			$this->assertSame(VerificationStatus::INVALID_CODE, $users->checkVerificationCode($this->mailer->token, $this->mailer->code)->status);
+		}
+
+		/**
 		 * Test that a permission is given only to the account it is set on, and that ALL_PERMISSIONS gives every permission.
 		 */
 		public function testPermissions() {
@@ -645,11 +660,12 @@
 				$users->requestPasswordResetByID($id);
 				$this->db->execute('INSERT INTO user_sessions (session_id, user_id, created, updated, last_active) VALUES (?, ?, ?, ?, ?)', ['session' . $id, $id, \time(), \time(), \time()]);
 				$this->db->execute('INSERT INTO oauth_accounts (provider, provider_user_id, user_id, linked) VALUES (?, ?, ?, ?)', ['google', 'subject' . $id, $id, \time()]);
+				$this->db->execute('INSERT INTO oauth_states (state, provider, redirect_uri, created, code_verifier, user_id) VALUES (?, ?, ?, ?, ?, ?)', ['state' . $id, 'google', 'https://bar.net/callback', \time(), 'verifier', $id]);
 			}
 
 			$this->assertTrue($users->deleteAccount($userID));
 
-			$tables = ['user_accounts' => 'id', 'user_sessions' => 'user_id', 'user_permissions' => 'user_id', 'user_verification_codes' => 'user_id', 'user_reset_tokens' => 'user_id', 'oauth_accounts' => 'user_id'];
+			$tables = ['user_accounts' => 'id', 'user_sessions' => 'user_id', 'user_permissions' => 'user_id', 'user_verification_codes' => 'user_id', 'user_reset_tokens' => 'user_id', 'oauth_accounts' => 'user_id', 'oauth_states' => 'user_id'];
 			foreach ($tables as $table => $column) {
 				$this->assertNull($this->db->getValue('SELECT 1 FROM ' . $table . ' WHERE ' . $column . ' = ?', [$userID]), $table);
 				$this->assertNotNull($this->db->getValue('SELECT 1 FROM ' . $table . ' WHERE ' . $column . ' = ?', [$otherID]), $table);
@@ -802,10 +818,20 @@
 
 		/**
 		 * Create a user manager on a new in-memory database.
+		 * @param \Closure|null $race Runs one time before the first transaction, to simulate a parallel request.
 		 * @return UserManager
 		 */
-		private function createManager(): UserManager {
-			$db = $this->db = new Database(new ConnectionString('sqlite::memory:'), Database::DB_DRIVER_PDO);
+		private function createManager(?\Closure $race = null): UserManager {
+			$db = $this->db = new class(new ConnectionString('sqlite::memory:'), Database::DB_DRIVER_PDO) extends Database {
+				public ?\Closure $race = null;
+
+				function beginTransaction(): bool {
+					$race = $this->race;
+					$this->race = null;
+					$race?->__invoke($this);
+					return parent::beginTransaction();
+				}
+			};
 			$meta = new SQLiteMetaTable($db);
 			(new UserAccountsTable($db, $meta, DatabaseType::SQLITE))->create();
 			(new UserVerificationCodesTable($db, $meta))->create();
@@ -813,6 +839,7 @@
 			(new UserPermissionsTable($db, $meta))->create();
 			(new UserSessionsTable($db, $meta))->create();
 			(new OAuthAccountsTable($db, $meta))->create();
+			(new OAuthStatesTable($db, $meta))->create();
 			(new UserThrottlesTable($db, $meta))->create();
 
 			$this->mailer = new class implements IUserMailer {
@@ -835,6 +862,7 @@
 				}
 			};
 
+			$db->race = $race;
 			return new UserManager($db, $this->mailer);
 		}
 

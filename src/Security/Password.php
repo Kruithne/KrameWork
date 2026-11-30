@@ -1,5 +1,6 @@
 <?php
 	namespace KrameWork\Security;
+
 	require_once(__DIR__ . '/IMaskable.php');
 
 	/**
@@ -25,7 +26,7 @@
 		 * @api asMD5Hash
 		 * @return string
 		 */
-		public function asMD5Hash():string {
+		public function asMD5Hash(): string {
 			return \md5($this->value);
 		}
 
@@ -47,7 +48,7 @@
 		 * @param string $algorithm Algorithm to hash with.
 		 * @return string
 		 */
-		public function asHash(string $algorithm = \PASSWORD_DEFAULT):string {
+		public function asHash(string $algorithm = \PASSWORD_DEFAULT): string {
 			return \password_hash($this->value, $algorithm);
 		}
 
@@ -55,10 +56,10 @@
 		 * Verify this password matches a given hash.
 		 *
 		 * @api verify
-		 * @param string $hash
+		 * @param string $hash Stored hash.
 		 * @return bool
 		 */
-		public function verify(string $hash):bool {
+		public function verify(string $hash): bool {
 			return \password_verify($this->value, $hash);
 		}
 
@@ -80,7 +81,7 @@
 		 * @api length
 		 * @return int
 		 */
-		public function length():int {
+		public function length(): int {
 			return \strlen($this->value);
 		}
 
@@ -91,7 +92,7 @@
 		 * @return string
 		 * @link http://php.net/manual/en/language.oop5.magic.php#language.oop5.magic.tostring
 		 */
-		function __toString():string {
+		public function __toString(): string {
 			return $this->value;
 		}
 	}

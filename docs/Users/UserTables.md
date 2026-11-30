@@ -22,7 +22,7 @@ class | table | used by
 `UserResetTokensTable` | `user_reset_tokens` | `UserManager`
 `UserPermissionsTable` | `user_permissions` | `UserManager`
 `OAuthAccountsTable` | `oauth_accounts` | `OAuthManager`, `UserManager::deleteAccount()`
-`OAuthStatesTable` | `oauth_states` | `OAuthManager`
+`OAuthStatesTable` | `oauth_states` | `OAuthManager`, `UserManager::deleteAccount()`
 `UserThrottlesTable` | `user_throttles` | `UserThrottle`, `UserManager`
 
 All times are Unix times in seconds.

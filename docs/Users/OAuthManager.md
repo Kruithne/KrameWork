@@ -23,7 +23,7 @@ A state token protects each login against cross-site request forgery. A state to
 
 If the user cancels the login at the provider, the provider sends an `error` parameter to the callback URL in place of a code. Give the state to `cancel()`. If the state matches the state cookie, this deletes the state token. It always deletes the state cookie.
 
-`getAuthorizationURL()` and `getLinkURL()` send the state token in the `oauth_state` cookie (`STATE_COOKIE_NAME`). The cookie is `HttpOnly` and `SameSite=Lax`, with the path `/`. It is `Secure` when the request uses HTTPS. `callback()` accepts a state only if it matches this cookie, and then deletes the cookie. This stops an attacker from sending a callback link of their own login to a different browser. Call `getAuthorizationURL()` or `getLinkURL()` before output starts, and use the same domain for the callback URL.
+`getAuthorizationURL()` and `getLinkURL()` send the state token in the `oauth_state` cookie (`STATE_COOKIE_NAME`). The cookie is `HttpOnly` and `SameSite=Lax`, with the path `/`. It is `Secure` if `$secureCookie` is true, or if `$secureCookie` is null and the request uses HTTPS. `callback()` accepts a state only if it matches this cookie, and then deletes the cookie. This stops an attacker from sending a callback link of their own login to a different browser. Call `getAuthorizationURL()` or `getLinkURL()` before output starts, and use the same domain for the callback URL.
 
 A user can complete one login at a time in a browser. A new login replaces the state cookie, so the callback of an earlier login in a different tab fails with `INVALID_STATE`.
 
@@ -114,6 +114,7 @@ parameter | type | description
 `$callbackURL` | `string` | URL that the provider sends the user back to. It must match the URL registered with the provider.
 `$providers` | `OAuthProvider[]` | Providers that users can log in with.
 `$cache` | `IDataCache|null` | Cache for the signing keys of the providers. **Default: null**.
+`$secureCookie` | `bool|null` | Set the `Secure` flag on the state cookie. Null uses `HTTPContext::isSecure()`. **Default: null**.
 ##### > getProviders() : `string[]`
 Get the names of the providers.
 ##### > getAuthorizationURL() : `string|null`

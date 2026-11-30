@@ -83,7 +83,7 @@ $users->deleteAccount($userID);
 ### Application data
 The user tables hold only the columns that the user system uses. Keep application data, such as names, in an application table with a `user_id` column. Make a `ManagedTable` for that table.
 
-`deleteAccount()` deletes the rows of the account in all user tables, including `user_sessions` and `oauth_accounts`. Create all the user tables to use it. It does not delete application data. Delete that data first.
+`deleteAccount()` deletes the rows of the account in all user tables, including `user_sessions`, `oauth_accounts` and `oauth_states`. Create all the user tables to use it. It does not delete application data. Delete that data first.
 
 ### Input checks
 `register()` checks the e-mail address after it is trimmed and changed to lower case. The address must pass `FILTER_VALIDATE_EMAIL` and have at most 254 characters.
@@ -238,7 +238,7 @@ parameter | type | description
 --- | --- | ---
 `$userID` | `int` | ID of the user account.
 ##### > checkVerificationCode() : `VerificationResult`
-Check a verification code. The result has a `status` (`VerificationStatus`: `SUCCESS`, `INVALID_CODE`, `TOO_MANY_ATTEMPTS` or `CODE_EXPIRED`) and a `userID`.
+Check a verification code. A code can be used one time. The result has a `status` (`VerificationStatus`: `SUCCESS`, `INVALID_CODE`, `TOO_MANY_ATTEMPTS` or `CODE_EXPIRED`) and a `userID`.
 
 parameter | type | description
 --- | --- | ---
@@ -303,7 +303,7 @@ parameter | type | description
 `$permission` | `int` | Permission defined by the application.
 `$state` | `bool` | True to give the permission, false to take it away.
 ##### > deleteAccount() : `bool`
-Delete an account with its sessions, permissions, OAuth identities, verification and password reset. Returns false if no account has the ID.
+Delete an account with its sessions, permissions, OAuth identities, OAuth link states, verification and password reset. Returns false if no account has the ID.
 
 parameter | type | description
 --- | --- | ---

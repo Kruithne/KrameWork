@@ -40,7 +40,7 @@
 		const REGISTER_ATTEMPT_WINDOW = 3600;
 		const PASSWORD_MIN_LENGTH = 8;
 		const PASSWORD_MAX_LENGTH = 1024;
-		const USER_TABLES = ['user_sessions', 'user_permissions', 'user_verification_codes', 'user_reset_tokens', 'oauth_accounts'];
+		const USER_TABLES = ['user_sessions', 'user_permissions', 'user_verification_codes', 'user_reset_tokens', 'oauth_accounts', 'oauth_states'];
 		private const THROTTLE_LOGIN = 'login';
 		private const THROTTLE_LOGIN_ADDRESS = 'login_address';
 		private const THROTTLE_PASSWORD_CHANGE = 'password_change';
@@ -222,7 +222,7 @@
 		}
 
 		/**
-		 * Check a verification code. A correct code removes the REQUIRES_VERIFICATION flag.
+		 * Check a verification code. A correct code removes the REQUIRES_VERIFICATION flag. A code can be used one time.
 		 * After VERIFY_MAX_ATTEMPTS incorrect codes, the verification is locked until it expires.
 		 *
 		 * @api checkVerificationCode
@@ -259,7 +259,11 @@
 			$userID = self::toInt($row->user_id);
 			$this->db->beginTransaction();
 			try {
-				$this->db->execute('DELETE FROM user_verification_codes WHERE token = ?', [$tokenHash]);
+				if ($this->db->execute('DELETE FROM user_verification_codes WHERE token = ?', [$tokenHash]) === 0) {
+					$this->db->rollbackTransaction();
+					return new VerificationResult(VerificationStatus::INVALID_CODE);
+				}
+
 				$this->db->execute('UPDATE user_accounts SET flags = flags & ? WHERE id = ?', [~UserAccountFlags::REQUIRES_VERIFICATION, $userID]);
 				$this->db->commitTransaction();
 			} catch (\Throwable $e) {
@@ -483,15 +487,24 @@
 		 * @param int $userID ID of the user account.
 		 * @param int $permission Permission defined by the application.
 		 * @param bool $state True to give the permission, false to take it away.
+		 * @throws \PDOException
 		 */
 		public function setPermission(int $userID, int $permission, bool $state): void {
-			$this->db->execute('DELETE FROM user_permissions WHERE user_id = ? AND permission = ?', [$userID, $permission]);
-			if ($state)
+			if (!$state) {
+				$this->db->execute('DELETE FROM user_permissions WHERE user_id = ? AND permission = ?', [$userID, $permission]);
+				return;
+			}
+
+			try {
 				$this->db->execute('INSERT INTO user_permissions (user_id, permission) VALUES (?, ?)', [$userID, $permission]);
+			} catch (\PDOException $e) {
+				if (!\str_starts_with((string) $e->getCode(), '23'))
+					throw $e;
+			}
 		}
 
 		/**
-		 * Delete a user account with its sessions, permissions, OAuth identities, verification and password reset.
+		 * Delete a user account with its sessions, permissions, OAuth identities, OAuth link states, verification and password reset.
 		 * Delete the application data of the account first.
 		 *
 		 * @api deleteAccount

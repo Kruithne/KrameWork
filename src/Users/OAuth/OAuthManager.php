@@ -44,8 +44,9 @@
 		 * @param string $callbackURL URL that the provider sends the user back to. It must match the URL registered with the provider.
 		 * @param OAuthProvider[] $providers Providers that users can log in with.
 		 * @param IDataCache|null $cache Cache for the signing keys of the providers. Null to get the keys again for each request.
+		 * @param bool|null $secureCookie Set the Secure flag on the state cookie. Null uses HTTPContext::isSecure().
 		 */
-		public function __construct(private Generic $db, private string $callbackURL, array $providers, private ?IDataCache $cache = null) {
+		public function __construct(private Generic $db, private string $callbackURL, array $providers, private ?IDataCache $cache = null, private ?bool $secureCookie = null) {
 			foreach ($providers as $provider)
 				$this->providers[$provider->name] = $provider;
 		}
@@ -234,7 +235,7 @@
 			\setcookie(self::STATE_COOKIE_NAME, $state, [
 				'expires' => $expires,
 				'path' => '/',
-				'secure' => HTTPContext::isSecure(),
+				'secure' => $this->secureCookie ?? HTTPContext::isSecure(),
 				'httponly' => true,
 				'samesite' => 'Lax'
 			]);
