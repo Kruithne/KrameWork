@@ -57,6 +57,12 @@ Get the value of a request header. The name is not case-sensitive. Returns null 
 parameter | type | description
 --- | --- | ---
 `$name` | `string` | Name of the header.
+##### > matchesETag() : `bool`
+Check if the `If-None-Match` header of the request contains an ETag. The `W/` prefix is ignored. The value `*` matches all ETags.
+
+parameter | type | description
+--- | --- | ---
+`$etag` | `string` | ETag to find, with quotes. For example `"a1b2"`.
 ##### > getContentType() : `string`
 Get the content type of the request, in lower case and without parameters. Returns an empty string if the header was not sent.
 ##### > isJSON() : `bool`

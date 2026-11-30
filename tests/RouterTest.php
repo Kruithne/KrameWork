@@ -298,6 +298,43 @@
 			$router->handle('GET', '/');
 		}
 
+		/**
+		 * Test that a response with the ETag that the client sends in If-None-Match becomes 304 with no body.
+		 */
+		public function testMatchingETagReturns304() {
+			$router = new Router();
+			$router->get('/', fn() => new RouteResponse(200, 'home', ['ETag' => '"v1"']));
+
+			$response = $router->handle('GET', '/', '', ['If-None-Match' => 'W/"v0", W/"v1"']);
+			$this->assertSame(304, $response->status);
+			$this->assertSame('', $response->body);
+			$this->assertSame('"v1"', $response->getHeader('ETag'));
+		}
+
+		/**
+		 * Test that a response is sent in full if the client sends a different ETag.
+		 */
+		public function testDifferentETagReturnsBody() {
+			$router = new Router();
+			$router->get('/', fn() => new RouteResponse(200, 'home', ['ETag' => '"v2"']));
+
+			$response = $router->handle('GET', '/', '', ['If-None-Match' => '"v1"']);
+			$this->assertSame(200, $response->status);
+			$this->assertSame('home', $response->body);
+		}
+
+		/**
+		 * Test that the etag feature lets a client use the ETag of a response to get 304 on the next request.
+		 */
+		public function testETagFeatureAllowsRevalidation() {
+			$router = new Router();
+			$router->get('/', fn() => 'home')->etag();
+
+			$etag = $router->handle('GET', '/')->getHeader('ETag');
+			$this->assertNotNull($etag);
+			$this->assertSame(304, $router->handle('GET', '/', '', ['If-None-Match' => $etag])->status);
+		}
+
 		protected function tearDown(): void {
 			$_COOKIE = [];
 		}

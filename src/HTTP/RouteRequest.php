@@ -78,6 +78,42 @@
 		}
 
 		/**
+		 * Check if the If-None-Match header of the request contains an ETag.
+		 * The W/ prefix is ignored. The value * matches all ETags.
+		 *
+		 * @api matchesETag
+		 * @param string $etag ETag to find, with quotes. For example "a1b2".
+		 * @return bool
+		 */
+		public function matchesETag(string $etag): bool {
+			$header = $this->getHeader('If-None-Match');
+			if ($header === null)
+				return false;
+
+			if (\trim($header) === '*')
+				return true;
+
+			$etag = self::removeWeakPrefix($etag);
+			foreach (\explode(',', $header) as $candidate) {
+				if (self::removeWeakPrefix(\trim($candidate)) === $etag)
+					return true;
+			}
+
+			return false;
+		}
+
+		/**
+		 * Remove the W/ prefix of a weak ETag.
+		 *
+		 * @internal
+		 * @param string $etag ETag with or without the prefix.
+		 * @return string
+		 */
+		private static function removeWeakPrefix(string $etag): string {
+			return \str_starts_with($etag, 'W/') ? \substr($etag, 2) : $etag;
+		}
+
+		/**
 		 * Get the content type of the request, in lower case and without parameters.
 		 * Returns an empty string if the header was not sent.
 		 *

@@ -1,6 +1,7 @@
 <?php
 	namespace KrameWork\HTTP;
 
+	use KrameWork\HTTP\Features\ETag;
 	use KrameWork\HTTP\Features\NoCache;
 	use KrameWork\HTTP\Features\NoRobots;
 	use KrameWork\HTTP\Features\RequireCSRF;
@@ -40,6 +41,18 @@
 		public function noCache(): static {
 			require_once(__DIR__ . '/Features/NoCache.php');
 			return $this->with(new NoCache());
+		}
+
+		/**
+		 * Set an ETag header from a hash of the response body.
+		 * The router returns 304 if the client sends the same ETag in If-None-Match.
+		 *
+		 * @api etag
+		 * @return static
+		 */
+		public function etag(): static {
+			require_once(__DIR__ . '/Features/ETag.php');
+			return $this->with(new ETag());
 		}
 
 		/**

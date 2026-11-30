@@ -11,7 +11,7 @@ ___
 
 A group gets the features and error documents of the groups that contain it. A route gets the features of its groups first, then its own features.
 
-The feature functions (`with()`, `noCache()`, `noRobots()`, `headers()`, `requireLogin()`, `requireFlag()`, `requirePermission()` and `requireCSRF()`) are also on [Route](Route.md).
+The feature functions (`with()`, `etag()`, `noCache()`, `noRobots()`, `headers()`, `requireLogin()`, `requireFlag()`, `requirePermission()` and `requireCSRF()`) are also on [Route](Route.md).
 ___
 ### Examples
 ```php
@@ -117,6 +117,8 @@ Add a feature.
 parameter | type | description
 --- | --- | ---
 `$feature` | `IRouteFeature` | [IRouteFeature](IRouteFeature.md) to add.
+##### > etag() : `static`
+Set the `ETag` header of a 200 response to a hash of its body. The router returns 304 if the client sends the same ETag in `If-None-Match`. Does nothing if the handler set an `ETag` header.
 ##### > noCache() : `static`
 Set the `Cache-Control` header to `no-store`.
 ##### > noRobots() : `static`

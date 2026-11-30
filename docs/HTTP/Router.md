@@ -30,6 +30,8 @@ The router decodes the path before it matches it. It removes empty, `.` and `..`
 
 To find an error document, the router checks the group of the matched route, then the groups that contain it, then the router. If no route matches, it starts at the group with the longest prefix that contains the path. If there is no error document, the response is plain text, for example `404 Not Found`.
 
+If a GET or HEAD response has status 200 and an `ETag` header, and the client sends the same ETag in `If-None-Match`, the router changes the response to 304 with no body. The client then uses its stored copy. Set the `ETag` header in the handler, or use `etag()` to set it from a hash of the body. Also set `Cache-Control`, for example `no-cache`, so the client checks the ETag on each request.
+
 If you give an [ErrorHandler](../Runtime/ErrorHandler.md), the router logs exceptions from handlers and shows the 500 error document. Without an error handler, the router does not catch exceptions.
 
 The web server must send all requests for pages to one front controller:
@@ -68,6 +70,23 @@ $api->json('/posts', function (RouteRequest $req) {
 
 	return RouteResponse::json(['id' => Posts::create($data->title)], 201);
 })->requireLogin()->requireCSRF();
+```
+
+Pages that the client can revalidate. `etag()` hashes the body, so it saves bandwidth but the page still renders. An ETag from the article version lets the handler skip the render:
+```php
+$router->group('/guides')->etag();
+
+$router->get('/news/:slug', function (RouteRequest $req) {
+	$article = News::find($req->param('slug'));
+	if ($article === null)
+		return 404;
+
+	$etag = '"' . $article->id . '-' . $article->updated . '"';
+	if ($req->matchesETag($etag))
+		return new RouteResponse(304, '', ['ETag' => $etag]);
+
+	return new RouteResponse(200, News::render($article), ['ETag' => $etag, 'Content-Type' => RouteResponse::CONTENT_TYPE_HTML, 'Cache-Control' => 'no-cache']);
+});
 ```
 
 A GitHub webhook:

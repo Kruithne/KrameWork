@@ -13,8 +13,11 @@ A feature can change the response, for example to add a header. To stop the requ
 
 KrameWork has these features in the `KrameWork\HTTP\Features` namespace. Each feature has a shortcut function on `Route` and `RouteGroup`.
 
+To change the response after the handler runs, implement `IRouteResponseFeature`. It extends `IRouteFeature` with `finish()`. The router calls `finish()` after the handler, but not if the request stops with an error status.
+
 class | shortcut | description
 --- | --- | ---
+`ETag` | `etag()` | Sets `ETag` to a hash of the body of a 200 response.
 `NoCache` | `noCache()` | Sets `Cache-Control: no-store`.
 `NoRobots` | `noRobots()` | Sets `X-Robots-Tag: noindex, nofollow`.
 `ResponseHeaders` | `headers()` | Adds `IHTTPHeader` headers.
@@ -44,3 +47,10 @@ parameter | type | description
 --- | --- | ---
 `$request` | `RouteRequest` | Request that matched the route.
 `$response` | `RouteResponse` | Response of the request.
+##### > finish() : `void`
+Only on `IRouteResponseFeature`. Change the response after the handler runs.
+
+parameter | type | description
+--- | --- | ---
+`$request` | `RouteRequest` | Request that matched the route.
+`$response` | `RouteResponse` | Response from the handler.

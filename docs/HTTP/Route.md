@@ -8,7 +8,7 @@ ___
 ### Overview
 `Route` contains a path, the methods it accepts and the handler that runs for it. Use the functions of [RouteGroup](RouteGroup.md), for example `get()`, to make a route.
 
-A route has the same feature functions as `RouteGroup`: `with()`, `noCache()`, `noRobots()`, `headers()`, `requireLogin()`, `requireFlag()`, `requirePermission()` and `requireCSRF()`.
+A route has the same feature functions as `RouteGroup`: `with()`, `etag()`, `noCache()`, `noRobots()`, `headers()`, `requireLogin()`, `requireFlag()`, `requirePermission()` and `requireCSRF()`.
 ___
 ### Functions
 ##### > __construct() : `void`

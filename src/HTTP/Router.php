@@ -6,6 +6,7 @@
 	use KrameWork\Users\UserSessionManager;
 
 	require_once(__DIR__ . '/HTTPContext.php');
+	require_once(__DIR__ . '/IRouteResponseFeature.php');
 	require_once(__DIR__ . '/RouteGroup.php');
 
 	/**
@@ -97,6 +98,8 @@
 			if ($status !== null)
 				$this->renderError($group, $request, $response, $status);
 
+			self::applyETag($request, $response);
+
 			if ($method === 'HEAD')
 				$response->body = '';
 
@@ -129,7 +132,34 @@
 			if ($result === null && $output !== '')
 				$result = $output;
 
-			return self::applyResult($result, $response);
+			$status = self::applyResult($result, $response);
+			if ($status !== null)
+				return $status;
+
+			foreach ($route->getFeatures() as $feature) {
+				if ($feature instanceof IRouteResponseFeature)
+					$feature->finish($request, $response);
+			}
+
+			return null;
+		}
+
+		/**
+		 * Change a 200 response to 304 with no body if the client has the same ETag.
+		 *
+		 * @internal
+		 * @param RouteRequest $request Request of the response.
+		 * @param RouteResponse $response Response of the request.
+		 */
+		private static function applyETag(RouteRequest $request, RouteResponse $response): void {
+			if ($response->status !== 200 || ($request->method !== 'GET' && $request->method !== 'HEAD'))
+				return;
+
+			$etag = $response->getHeader('ETag');
+			if ($etag !== null && $request->matchesETag($etag)) {
+				$response->status = 304;
+				$response->body = '';
+			}
 		}
 
 		/**
