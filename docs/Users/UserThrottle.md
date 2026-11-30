@@ -9,7 +9,7 @@ ___
 ### Overview
 `UserThrottle` counts attempts of an action for a subject in a fixed time window. It keeps the counters in the `user_throttles` table. See [UserTables](UserTables.md).
 
-[UserManager](UserManager.md) uses `UserThrottle` to limit failed logins. An application can also use it to limit its own endpoints.
+[UserManager](UserManager.md) uses `UserThrottle` to limit failed logins, registrations and password reset requests. An application can also use it to limit its own endpoints.
 
 A window starts with the first attempt and ends `$window` seconds later. After the window ends, the count starts again at 1. The count is correct for parallel requests.
 

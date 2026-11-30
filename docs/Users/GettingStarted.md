@@ -16,7 +16,7 @@ class | purpose
 [UserManager](UserManager.md) | Register accounts, check logins, verify accounts, reset passwords, set flags and permissions.
 [UserSessionManager](UserSessionManager.md) | Start, find and end sessions. A cookie identifies the session.
 [OAuthManager](OAuthManager.md) | Log in with Google, Microsoft or another OpenID Connect provider.
-[UserThrottle](UserThrottle.md) | Count attempts in a time window. `UserManager` uses it to limit failed logins.
+[UserThrottle](UserThrottle.md) | Count attempts in a time window. `UserManager` uses it to limit failed logins, registrations and password reset requests.
 [IUserMailer](IUserMailer.md) | The application implements this to send verification codes and password reset tokens.
 [UserTables](UserTables.md) | The managed tables of the user system.
 
@@ -139,25 +139,37 @@ ___
 ___
 ### Endpoints
 #### Register
-`register()` creates an account that requires verification, and sends a code. Write the application data after `register()`.
+`register()` checks the e-mail address and the password, creates an account that requires verification, and sends a code. Write the application data after `register()`.
+
+`EMAIL_IN_USE` shows that an account uses the e-mail address. If the application must not show which e-mail addresses have accounts, give the same response for `EMAIL_IN_USE` and `SUCCESS`, for example "Check your e-mail".
 ```php
 <?php
 	use KrameWork\HTTP\HTTPContext;
 	use KrameWork\Security\Password;
+	use KrameWork\Users\RegisterStatus;
 
 	require_once(__DIR__ . '/bootstrap.php');
 
 	[$email, $password, $firstName, $lastName] = HTTPContext::getFormDataValues('email', 'password', 'first_name', 'last_name');
-	if (!\is_string($email) || !\filter_var($email, \FILTER_VALIDATE_EMAIL) || !\is_string($password) || \strlen($password) < 12)
-		respond(['error' => 'Invalid e-mail address or password']);
+	$result = $users->register((string) $email, new Password((string) $password), HTTPContext::getRemoteAddress());
 
-	$userID = $users->register($email, new Password($password));
-	if ($userID === null)
-		respond(['error' => 'E-mail address in use']);
+	switch ($result->status) {
+		case RegisterStatus::SUCCESS:
+			$db->execute('INSERT INTO profiles (user_id, first_name, last_name) VALUES (?, ?, ?)', [$result->userID, (string) $firstName, (string) $lastName]);
+			respond(['verify' => $users->getVerificationToken($result->userID)]);
 
-	$db->execute('INSERT INTO profiles (user_id, first_name, last_name) VALUES (?, ?, ?)', [$userID, (string) $firstName, (string) $lastName]);
+		case RegisterStatus::INVALID_EMAIL:
+			respond(['error' => 'Invalid e-mail address']);
 
-	respond(['verify' => $users->getVerificationToken($userID)]);
+		case RegisterStatus::INVALID_PASSWORD:
+			respond(['error' => 'Password must have at least 8 characters']);
+
+		case RegisterStatus::EMAIL_IN_USE:
+			respond(['error' => 'E-mail address in use']);
+
+		case RegisterStatus::THROTTLED:
+			respond(['error' => 'Too many attempts. Try again later.']);
+	}
 ```
 
 #### Verify
@@ -244,11 +256,11 @@ The mailer sends the token only for an account that exists. If the mailer sends 
 
 	require_once(__DIR__ . '/bootstrap.php');
 
-	$users->requestPasswordReset((string) HTTPContext::getFormDataValue('email'));
+	$users->requestPasswordReset((string) HTTPContext::getFormDataValue('email'), HTTPContext::getRemoteAddress());
 	respond(['success' => true]);
 ```
 
-A password reset does not end the sessions of the account. The apply endpoint ends them with `endAll()`.
+A password reset does not end the sessions of the account. The apply endpoint ends them with `endAll()`. A password outside the password policy gives `INVALID_PASSWORD`, and the token stays valid.
 ```php
 <?php
 	// reset-apply.php
@@ -259,10 +271,11 @@ A password reset does not end the sessions of the account. The apply endpoint en
 	require_once(__DIR__ . '/bootstrap.php');
 
 	[$token, $password] = HTTPContext::getFormDataValues('token', 'password');
-	if (!\is_string($password) || \strlen($password) < 12)
-		respond(['error' => 'Password must be at least 12 characters']);
+	$result = $users->applyPasswordReset((string) $token, new Password((string) $password));
 
-	$result = $users->applyPasswordReset((string) $token, new Password($password));
+	if ($result->status === PasswordResetStatus::INVALID_PASSWORD)
+		respond(['error' => 'Password must have at least 8 characters']);
+
 	if ($result->status !== PasswordResetStatus::SUCCESS)
 		respond(['error' => 'Invalid or expired link']);
 
@@ -358,7 +371,8 @@ $sessions->endAll($userID);
 ___
 ### Application tasks
 The user system does not do these tasks. The application must do them:
-* Limit the rate of requests to the register and verify endpoints. `UserManager` limits failed logins and the mails it sends. To limit other endpoints, use [UserThrottle](UserThrottle.md).
-* Behind a reverse proxy, give the address of the client to `verifyLogin()`, not the address of the proxy.
-* Check the input before it calls the managers, for example the format of the e-mail address and the length of the password.
+* Limit the rate of requests to the verify endpoint. `UserManager` limits failed logins, registrations, password reset requests and the mails it sends. To limit other endpoints, use [UserThrottle](UserThrottle.md).
+* Behind a reverse proxy, give the address of the client to `verifyLogin()`, `register()` and `requestPasswordReset()`, not the address of the proxy.
+* `UserManager` checks the e-mail address and the password policy. Check other input, such as profile data, before the application stores it.
+* If the application must not show which e-mail addresses have accounts, give the same response for `EMAIL_IN_USE` and `SUCCESS` of `register()`.
 * Call `UserSessionManager::start()` and `endCurrent()` before output starts, because they set a cookie.

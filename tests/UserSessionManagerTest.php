@@ -137,7 +137,7 @@
 			};
 
 			$this->users = new UserManager($db, $mailer);
-			$this->userID = $this->users->register('foo@bar.net', new Password('hunter2'));
+			$this->userID = $this->users->register('foo@bar.net', new Password('hunter22'), '')->userID;
 			return new UserSessionManager($db);
 		}
 

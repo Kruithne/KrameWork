@@ -222,7 +222,7 @@
 		 */
 		public function testEmailOfPasswordAccountIsRejected() {
 			$oauth = $this->createManager();
-			$this->users->register('foo@bar.net', new Password('hunter2'));
+			$this->users->register('foo@bar.net', new Password('hunter22'), '');
 
 			$this->assertSame(OAuthStatus::EMAIL_IN_USE, $this->login($oauth, 'google', $this->createClaims())->status);
 		}
@@ -232,7 +232,7 @@
 		 */
 		public function testLinkedIdentityLogsInToAccount() {
 			$oauth = $this->createManager();
-			$userID = $this->users->register('foo@bar.net', new Password('hunter2'));
+			$userID = $this->users->register('foo@bar.net', new Password('hunter22'), '')->userID;
 
 			$link = $this->link($oauth, $userID, $userID);
 			$this->assertSame(OAuthStatus::SUCCESS, $link->status);
@@ -249,8 +249,8 @@
 		 */
 		public function testLinkForOtherUserIsRejected() {
 			$oauth = $this->createManager();
-			$userID = $this->users->register('foo@bar.net', new Password('hunter2'));
-			$otherID = $this->users->register('other@bar.net', new Password('hunter2'));
+			$userID = $this->users->register('foo@bar.net', new Password('hunter22'), '')->userID;
+			$otherID = $this->users->register('other@bar.net', new Password('hunter22'), '')->userID;
 
 			$this->assertSame(OAuthStatus::INVALID_STATE, $this->link($oauth, $userID, $otherID)->status);
 			$this->assertSame([], $oauth->getLinkedProviders($userID));
@@ -262,7 +262,7 @@
 		public function testLinkOfIdentityInUseIsRejected() {
 			$oauth = $this->createManager();
 			$this->login($oauth, 'google', $this->createClaims());
-			$userID = $this->users->register('other@bar.net', new Password('hunter2'));
+			$userID = $this->users->register('other@bar.net', new Password('hunter22'), '')->userID;
 
 			$this->assertSame(OAuthStatus::IDENTITY_IN_USE, $this->link($oauth, $userID, $userID)->status);
 		}
@@ -272,7 +272,7 @@
 		 */
 		public function testUnlinkRemovesIdentity() {
 			$oauth = $this->createManager();
-			$userID = $this->users->register('foo@bar.net', new Password('hunter2'));
+			$userID = $this->users->register('foo@bar.net', new Password('hunter22'), '')->userID;
 			$this->link($oauth, $userID, $userID);
 
 			$this->assertTrue($oauth->unlink($userID, 'google'));
@@ -440,7 +440,7 @@
 		 */
 		public function testParallelEmailUseIsRejected() {
 			$oauth = $this->createManager(function () {
-				$this->users->register('foo@bar.net', new Password('hunter2'));
+				$this->users->register('foo@bar.net', new Password('hunter22'), '');
 			});
 
 			$this->assertSame(OAuthStatus::EMAIL_IN_USE, $this->login($oauth, 'google', $this->createClaims())->status);

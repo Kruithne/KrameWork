@@ -6,6 +6,7 @@
 	use KrameWork\Users\IUserMailer;
 	use KrameWork\Users\LoginStatus;
 	use KrameWork\Users\PasswordResetStatus;
+	use KrameWork\Users\RegisterStatus;
 	use KrameWork\Users\Schema\DatabaseType;
 	use KrameWork\Users\Schema\OAuthAccountsTable;
 	use KrameWork\Users\Schema\UserAccountsTable;
@@ -37,9 +38,9 @@
 		 */
 		public function testNewAccountRequiresVerification() {
 			$users = $this->createManager();
-			$userID = $users->register('foo@bar.net', new Password('hunter2'));
+			$userID = $users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1')->userID;
 
-			$result = $users->verifyLogin('foo@bar.net', new Password('hunter2'), '127.0.0.1');
+			$result = $users->verifyLogin('foo@bar.net', new Password('hunter22'), '127.0.0.1');
 			$this->assertSame(LoginStatus::REQUIRES_VERIFICATION, $result->status);
 			$this->assertSame($userID, $result->userID);
 		}
@@ -49,12 +50,12 @@
 		 */
 		public function testVerificationCodeVerifiesAccount() {
 			$users = $this->createManager();
-			$userID = $users->register('foo@bar.net', new Password('hunter2'));
+			$userID = $users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1')->userID;
 
 			$result = $users->checkVerificationCode($this->mailer->token, $this->mailer->code);
 			$this->assertSame(VerificationStatus::SUCCESS, $result->status);
 			$this->assertSame($userID, $result->userID);
-			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter2'), '127.0.0.1')->status);
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter22'), '127.0.0.1')->status);
 		}
 
 		/**
@@ -62,22 +63,117 @@
 		 */
 		public function testEmailIsNormalized() {
 			$users = $this->createManager();
-			$users->register(' Foo@Bar.net ', new Password('hunter2'));
+			$users->register(' Foo@Bar.net ', new Password('hunter22'), '127.0.0.1');
 
 			$this->assertTrue($users->emailInUse('foo@bar.net'));
-			$this->assertSame(LoginStatus::REQUIRES_VERIFICATION, $users->verifyLogin('FOO@BAR.NET', new Password('hunter2'), '127.0.0.1')->status);
+			$this->assertSame(LoginStatus::REQUIRES_VERIFICATION, $users->verifyLogin('FOO@BAR.NET', new Password('hunter22'), '127.0.0.1')->status);
 		}
 
 		/**
-		 * Test that registering an e-mail address that an account uses returns null and sends no code.
+		 * Test that registering an e-mail address that an account uses returns EMAIL_IN_USE with no user ID, and sends no code.
 		 */
-		public function testRegisterEmailInUseReturnsNull() {
+		public function testRegisterEmailInUseSendsNoCode() {
 			$users = $this->createManager();
-			$users->register('foo@bar.net', new Password('hunter2'));
+			$users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1');
 			$token = $this->mailer->token;
 
-			$this->assertNull($users->register('Foo@Bar.net', new Password('hunter3')));
+			$result = $users->register('Foo@Bar.net', new Password('hunter33'), '127.0.0.1');
+			$this->assertSame(RegisterStatus::EMAIL_IN_USE, $result->status);
+			$this->assertNull($result->userID);
 			$this->assertSame($token, $this->mailer->token);
+		}
+
+		/**
+		 * Test that a malformed or too long e-mail address creates no account and sends no code.
+		 */
+		public function testRegisterInvalidEmailCreatesNoAccount() {
+			$users = $this->createManager();
+			foreach (['foo@', 'foo bar@bar.net', \str_repeat('a', 64) . '@' . \str_repeat('b', 63) . '.' . \str_repeat('c', 63) . '.' . \str_repeat('d', 58) . '.net'] as $email) {
+				$this->assertSame(RegisterStatus::INVALID_EMAIL, $users->register($email, new Password('hunter22'), '')->status, $email);
+				$this->assertFalse($users->emailInUse($email), $email);
+			}
+
+			$this->assertSame('', $this->mailer->token);
+		}
+
+		/**
+		 * Test that a password outside the password policy creates no account and sends no code.
+		 */
+		public function testRegisterInvalidPasswordCreatesNoAccount() {
+			$users = $this->createManager();
+
+			$this->assertSame(RegisterStatus::INVALID_PASSWORD, $users->register('foo@bar.net', new Password('hunter2'), '127.0.0.1')->status);
+			$this->assertFalse($users->emailInUse('foo@bar.net'));
+			$this->assertSame('', $this->mailer->token);
+		}
+
+		/**
+		 * Test that rejected registrations count for the client address, and a registration over the limit gives THROTTLED and sends no code.
+		 */
+		public function testRegisterIsThrottledForClientAddress() {
+			$users = $this->createManager();
+			for ($i = 0; $i < UserManager::REGISTER_MAX_ATTEMPTS; $i++)
+				$this->assertSame(RegisterStatus::INVALID_PASSWORD, $users->register('user' . $i . '@bar.net', new Password('short'), '127.0.0.1')->status);
+
+			$this->assertSame(RegisterStatus::THROTTLED, $users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1')->status);
+			$this->assertFalse($users->emailInUse('foo@bar.net'));
+			$this->assertSame('', $this->mailer->token);
+		}
+
+		/**
+		 * Test that the minimum password length counts Unicode characters, not bytes.
+		 */
+		public function testPasswordMinLengthCountsCharacters() {
+			$users = $this->createManager();
+
+			$this->assertFalse($users->isValidPassword(new Password(\str_repeat('é', UserManager::PASSWORD_MIN_LENGTH - 1))));
+			$this->assertTrue($users->isValidPassword(new Password(\str_repeat('é', UserManager::PASSWORD_MIN_LENGTH))));
+		}
+
+		/**
+		 * Test that a password longer than the maximum length is rejected and not truncated.
+		 */
+		public function testPasswordOverMaxLengthIsRejected() {
+			$users = $this->createManager();
+
+			$this->assertFalse($users->isValidPassword(new Password(\str_repeat('a', UserManager::PASSWORD_MAX_LENGTH + 1))));
+		}
+
+		/**
+		 * Test that a login with a password over the maximum length gives INVALID_PASSWORD, for an account and for an e-mail address with no account.
+		 */
+		public function testLoginWithPasswordOverMaxLengthIsRejected() {
+			$users = $this->createManager();
+			$this->createVerifiedAccount($users);
+			$password = new Password(\str_repeat('a', UserManager::PASSWORD_MAX_LENGTH + 1));
+
+			$this->assertSame(LoginStatus::INVALID_PASSWORD, $users->verifyLogin('foo@bar.net', $password, '127.0.0.1')->status);
+			$this->assertSame(LoginStatus::INVALID_PASSWORD, $users->verifyLogin('none@bar.net', $password, '127.0.0.1')->status);
+		}
+
+		/**
+		 * Test that a new account stores an Argon2id hash where PHP supports Argon2id.
+		 */
+		public function testNewPasswordHashIsArgon2id() {
+			if (!\defined('PASSWORD_ARGON2ID'))
+				$this->markTestSkipped('PHP has no Argon2id support');
+
+			$users = $this->createManager();
+			$userID = $users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1')->userID;
+
+			$hash = (string) $this->db->getValue('SELECT password FROM user_accounts WHERE id = ?', [$userID]);
+			$this->assertSame(\PASSWORD_ARGON2ID, \password_get_info($hash)['algo']);
+		}
+
+		/**
+		 * Test that an account with a stored bcrypt hash can still log in.
+		 */
+		public function testBcryptHashStillVerifies() {
+			$users = $this->createManager();
+			$userID = $this->createVerifiedAccount($users);
+			$this->db->execute('UPDATE user_accounts SET password = ? WHERE id = ?', [\password_hash('hunter22', \PASSWORD_BCRYPT), $userID]);
+
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter22'), '127.0.0.1')->status);
 		}
 
 		/**
@@ -85,7 +181,7 @@
 		 */
 		public function testIncorrectPasswordIsRejected() {
 			$users = $this->createManager();
-			$users->register('foo@bar.net', new Password('hunter2'));
+			$users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1');
 
 			$result = $users->verifyLogin('foo@bar.net', new Password('wrong'), '127.0.0.1');
 			$this->assertSame(LoginStatus::INVALID_PASSWORD, $result->status);
@@ -97,7 +193,7 @@
 		 */
 		public function testLoginWithNoAccountTakesPasswordCheckTime() {
 			$users = $this->createManager();
-			$users->register('foo@bar.net', new Password('hunter2'));
+			$users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1');
 
 			$this->assertGreaterThan($this->timeLogin($users, 'foo@bar.net') / 2, $this->timeLogin($users, 'none@bar.net'));
 		}
@@ -107,7 +203,7 @@
 		 */
 		public function testLoginWithOAuthAccountTakesPasswordCheckTime() {
 			$users = $this->createManager();
-			$users->register('foo@bar.net', new Password('hunter2'));
+			$users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1');
 			$this->db->execute('INSERT INTO user_accounts (email, password, flags, registered) VALUES (?, ?, ?, ?)', ['oauth@bar.net', '', UserAccountFlags::OAUTH_ACCOUNT, \time()]);
 
 			$this->assertGreaterThan($this->timeLogin($users, 'foo@bar.net') / 2, $this->timeLogin($users, 'oauth@bar.net'));
@@ -118,7 +214,7 @@
 		 */
 		public function testVerificationIsLockedAfterMaxAttempts() {
 			$users = $this->createManager();
-			$users->register('foo@bar.net', new Password('hunter2'));
+			$users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1');
 			$this->useAllAttempts($users);
 
 			$this->assertSame(VerificationStatus::TOO_MANY_ATTEMPTS, $users->checkVerificationCode($this->mailer->token, $this->mailer->code)->status);
@@ -129,7 +225,7 @@
 		 */
 		public function testCreateVerificationAfterMaxAttemptsSendsNoCode() {
 			$users = $this->createManager();
-			$userID = $users->register('foo@bar.net', new Password('hunter2'));
+			$userID = $users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1')->userID;
 			$this->useAllAttempts($users);
 			$code = $this->mailer->code;
 
@@ -143,7 +239,7 @@
 		 */
 		public function testCreateVerificationKeepsOpenVerification() {
 			$users = $this->createManager();
-			$userID = $users->register('foo@bar.net', new Password('hunter2'));
+			$userID = $users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1')->userID;
 			$oldToken = $this->mailer->token;
 
 			$token = $users->createVerification($userID);
@@ -157,7 +253,7 @@
 		 */
 		public function testExpiredVerificationCodeIsRejected() {
 			$users = $this->createManager();
-			$users->register('foo@bar.net', new Password('hunter2'));
+			$users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1');
 			$this->expireVerifications();
 
 			$this->assertSame(VerificationStatus::CODE_EXPIRED, $users->checkVerificationCode($this->mailer->token, $this->mailer->code)->status);
@@ -168,7 +264,7 @@
 		 */
 		public function testCreateVerificationReplacesExpiredVerification() {
 			$users = $this->createManager();
-			$userID = $users->register('foo@bar.net', new Password('hunter2'));
+			$userID = $users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1')->userID;
 			$oldToken = $this->mailer->token;
 			$this->expireVerifications();
 
@@ -183,7 +279,7 @@
 		 */
 		public function testVerificationCodeHasEightDigits() {
 			$users = $this->createManager();
-			$users->register('foo@bar.net', new Password('hunter2'));
+			$users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1');
 
 			$this->assertMatchesRegularExpression('/^\d{8}$/', $this->mailer->code);
 		}
@@ -193,7 +289,7 @@
 		 */
 		public function testGetVerificationTokenReplacesToken() {
 			$users = $this->createManager();
-			$userID = $users->register('foo@bar.net', new Password('hunter2'));
+			$userID = $users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1')->userID;
 			$oldToken = $this->mailer->token;
 
 			$token = $users->getVerificationToken($userID);
@@ -206,7 +302,7 @@
 		 */
 		public function testVerificationCodeResendIsThrottled() {
 			$users = $this->createManager();
-			$users->register('foo@bar.net', new Password('hunter2'));
+			$users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1');
 
 			$this->assertSame(SendCodeStatus::THROTTLED, $users->sendVerificationCode($this->mailer->token));
 			$this->assertSame(SendCodeStatus::SUCCESS, $users->sendVerificationCode($this->mailer->token, true));
@@ -217,7 +313,7 @@
 		 */
 		public function testResentVerificationCodeReplacesCode() {
 			$users = $this->createManager();
-			$users->register('foo@bar.net', new Password('hunter2'));
+			$users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1');
 			$oldCode = $this->mailer->code;
 
 			$users->sendVerificationCode($this->mailer->token, true);
@@ -231,7 +327,7 @@
 		 */
 		public function testVerificationSecretsAreNotStored() {
 			$users = $this->createManager();
-			$users->register('foo@bar.net', new Password('hunter2'));
+			$users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1');
 
 			$this->assertNull($this->db->getValue('SELECT 1 FROM user_verification_codes WHERE token = ? OR code = ?', [$this->mailer->token, $this->mailer->code]));
 		}
@@ -242,7 +338,7 @@
 		public function testPasswordResetTokenIsNotStored() {
 			$users = $this->createManager();
 			$this->createVerifiedAccount($users);
-			$users->requestPasswordReset('foo@bar.net');
+			$users->requestPasswordReset('foo@bar.net', '127.0.0.1');
 
 			$this->assertNull($this->db->getValue('SELECT 1 FROM user_reset_tokens WHERE reset_token = ?', [$this->mailer->resetToken]));
 		}
@@ -255,11 +351,11 @@
 			$userID = $this->createVerifiedAccount($users);
 			$users->setFlag($userID, UserAccountFlags::FORCE_PASSWORD_RESET, true);
 
-			$this->assertSame(PasswordResetStatus::SUCCESS, $users->requestPasswordReset('foo@bar.net'));
-			$this->assertSame(PasswordResetStatus::SUCCESS, $users->applyPasswordReset($this->mailer->resetToken, new Password('newpass'))->status);
+			$this->assertSame(PasswordResetStatus::SUCCESS, $users->requestPasswordReset('foo@bar.net', '127.0.0.1'));
+			$this->assertSame(PasswordResetStatus::SUCCESS, $users->applyPasswordReset($this->mailer->resetToken, new Password('newpass1'))->status);
 
-			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('newpass'), '127.0.0.1')->status);
-			$this->assertSame(LoginStatus::INVALID_PASSWORD, $users->verifyLogin('foo@bar.net', new Password('hunter2'), '127.0.0.1')->status);
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('newpass1'), '127.0.0.1')->status);
+			$this->assertSame(LoginStatus::INVALID_PASSWORD, $users->verifyLogin('foo@bar.net', new Password('hunter22'), '127.0.0.1')->status);
 		}
 
 		/**
@@ -268,9 +364,9 @@
 		public function testPasswordResetReturnsUserID() {
 			$users = $this->createManager();
 			$userID = $this->createVerifiedAccount($users);
-			$users->requestPasswordReset('foo@bar.net');
+			$users->requestPasswordReset('foo@bar.net', '127.0.0.1');
 
-			$this->assertSame($userID, $users->applyPasswordReset($this->mailer->resetToken, new Password('newpass'))->userID);
+			$this->assertSame($userID, $users->applyPasswordReset($this->mailer->resetToken, new Password('newpass1'))->userID);
 		}
 
 		/**
@@ -278,11 +374,11 @@
 		 */
 		public function testPasswordResetVerifiesAccount() {
 			$users = $this->createManager();
-			$users->register('foo@bar.net', new Password('hunter2'));
-			$users->requestPasswordReset('foo@bar.net');
+			$users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1');
+			$users->requestPasswordReset('foo@bar.net', '127.0.0.1');
 
-			$users->applyPasswordReset($this->mailer->resetToken, new Password('newpass'));
-			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('newpass'), '127.0.0.1')->status);
+			$users->applyPasswordReset($this->mailer->resetToken, new Password('newpass1'));
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('newpass1'), '127.0.0.1')->status);
 		}
 
 		/**
@@ -291,10 +387,35 @@
 		public function testPasswordResetTokenIsSingleUse() {
 			$users = $this->createManager();
 			$this->createVerifiedAccount($users);
-			$users->requestPasswordReset('foo@bar.net');
+			$users->requestPasswordReset('foo@bar.net', '127.0.0.1');
 
-			$users->applyPasswordReset($this->mailer->resetToken, new Password('newpass'));
-			$this->assertSame(PasswordResetStatus::INVALID_TOKEN, $users->applyPasswordReset($this->mailer->resetToken, new Password('other'))->status);
+			$users->applyPasswordReset($this->mailer->resetToken, new Password('newpass1'));
+			$this->assertSame(PasswordResetStatus::INVALID_TOKEN, $users->applyPasswordReset($this->mailer->resetToken, new Password('otherpass'))->status);
+		}
+
+		/**
+		 * Test that a password reset with a password outside the password policy gives INVALID_PASSWORD and keeps the token valid.
+		 */
+		public function testPasswordResetWithInvalidPasswordKeepsToken() {
+			$users = $this->createManager();
+			$this->createVerifiedAccount($users);
+			$users->requestPasswordReset('foo@bar.net', '127.0.0.1');
+
+			$this->assertSame(PasswordResetStatus::INVALID_PASSWORD, $users->applyPasswordReset($this->mailer->resetToken, new Password('short'))->status);
+			$this->assertSame(PasswordResetStatus::SUCCESS, $users->applyPasswordReset($this->mailer->resetToken, new Password('newpass1'))->status);
+		}
+
+		/**
+		 * Test that password reset requests over the client address limit give THROTTLED and send no token.
+		 */
+		public function testPasswordResetRequestIsThrottledForClientAddress() {
+			$users = $this->createManager();
+			$this->createVerifiedAccount($users);
+			for ($i = 0; $i < UserManager::RESET_ADDRESS_MAX_ATTEMPTS; $i++)
+				$this->assertSame(PasswordResetStatus::NO_ACCOUNT, $users->requestPasswordReset('user' . $i . '@bar.net', '127.0.0.1'));
+
+			$this->assertSame(PasswordResetStatus::THROTTLED, $users->requestPasswordReset('foo@bar.net', '127.0.0.1'));
+			$this->assertSame('', $this->mailer->resetToken);
 		}
 
 		/**
@@ -304,8 +425,8 @@
 			$users = $this->createManager();
 			$this->createVerifiedAccount($users);
 
-			$this->assertSame(PasswordResetStatus::SUCCESS, $users->requestPasswordReset('foo@bar.net'));
-			$this->assertSame(PasswordResetStatus::THROTTLED, $users->requestPasswordReset('foo@bar.net'));
+			$this->assertSame(PasswordResetStatus::SUCCESS, $users->requestPasswordReset('foo@bar.net', '127.0.0.1'));
+			$this->assertSame(PasswordResetStatus::THROTTLED, $users->requestPasswordReset('foo@bar.net', '127.0.0.1'));
 		}
 
 		/**
@@ -313,8 +434,8 @@
 		 */
 		public function testPermissions() {
 			$users = $this->createManager();
-			$userID = $users->register('foo@bar.net', new Password('hunter2'));
-			$adminID = $users->register('admin@bar.net', new Password('hunter2'));
+			$userID = $users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1')->userID;
+			$adminID = $users->register('admin@bar.net', new Password('hunter22'), '127.0.0.1')->userID;
 
 			$users->setPermission($userID, 1, true);
 			$users->setFlag($adminID, UserAccountFlags::ALL_PERMISSIONS, true);
@@ -332,7 +453,7 @@
 		 */
 		public function testDisabledAccountHasNoPermissions() {
 			$users = $this->createManager();
-			$userID = $users->register('foo@bar.net', new Password('hunter2'));
+			$userID = $users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1')->userID;
 
 			$users->setPermission($userID, 1, true);
 			$users->setFlag($userID, UserAccountFlags::ALL_PERMISSIONS, true);
@@ -346,8 +467,8 @@
 		 */
 		public function testDeleteAccountRemovesUserData() {
 			$users = $this->createManager();
-			$userID = $users->register('foo@bar.net', new Password('hunter2'));
-			$otherID = $users->register('other@bar.net', new Password('hunter2'));
+			$userID = $users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1')->userID;
+			$otherID = $users->register('other@bar.net', new Password('hunter22'), '127.0.0.1')->userID;
 
 			foreach ([$userID, $otherID] as $id) {
 				$users->setPermission($id, 1, true);
@@ -373,7 +494,7 @@
 			$this->createVerifiedAccount($users);
 			$this->failLogins($users, 'foo@bar.net', UserManager::LOGIN_MAX_ATTEMPTS);
 
-			$this->assertSame(LoginStatus::THROTTLED, $users->verifyLogin('foo@bar.net', new Password('hunter2'), '10.0.0.1')->status);
+			$this->assertSame(LoginStatus::THROTTLED, $users->verifyLogin('foo@bar.net', new Password('hunter22'), '10.0.0.1')->status);
 		}
 
 		/**
@@ -395,7 +516,7 @@
 			for ($i = 0; $i < UserManager::LOGIN_ADDRESS_MAX_ATTEMPTS; $i++)
 				$this->assertSame(LoginStatus::NO_ACCOUNT, $users->verifyLogin('user' . $i . '@bar.net', new Password('wrong'), '127.0.0.1')->status);
 
-			$this->assertSame(LoginStatus::THROTTLED, $users->verifyLogin('foo@bar.net', new Password('hunter2'), '127.0.0.1')->status);
+			$this->assertSame(LoginStatus::THROTTLED, $users->verifyLogin('foo@bar.net', new Password('hunter22'), '127.0.0.1')->status);
 		}
 
 		/**
@@ -415,7 +536,7 @@
 			$this->createVerifiedAccount($users);
 			$this->failLogins($users, 'foo@bar.net', UserManager::LOGIN_MAX_ATTEMPTS - 1);
 
-			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter2'), '10.0.0.1')->status);
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter22'), '10.0.0.1')->status);
 			$this->failLogins($users, 'foo@bar.net', UserManager::LOGIN_MAX_ATTEMPTS);
 		}
 
@@ -428,7 +549,7 @@
 			for ($i = 1; $i < UserManager::LOGIN_ADDRESS_MAX_ATTEMPTS; $i++)
 				$users->verifyLogin('user' . $i . '@bar.net', new Password('wrong'), '127.0.0.1');
 
-			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter2'), '127.0.0.1')->status);
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter22'), '127.0.0.1')->status);
 			$this->assertSame(LoginStatus::NO_ACCOUNT, $users->verifyLogin('other@bar.net', new Password('wrong'), '127.0.0.1')->status);
 		}
 
@@ -441,7 +562,7 @@
 			$this->failLogins($users, 'foo@bar.net', UserManager::LOGIN_MAX_ATTEMPTS);
 			$this->db->execute('UPDATE user_throttles SET expires = expires - ?', [UserManager::LOGIN_ATTEMPT_WINDOW]);
 
-			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter2'), '10.0.0.1')->status);
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter22'), '10.0.0.1')->status);
 		}
 
 		/**
@@ -451,10 +572,10 @@
 			$users = $this->createManager();
 			$this->createVerifiedAccount($users);
 			$this->failLogins($users, 'foo@bar.net', UserManager::LOGIN_MAX_ATTEMPTS);
-			$users->requestPasswordReset('foo@bar.net');
+			$users->requestPasswordReset('foo@bar.net', '127.0.0.1');
 
-			$users->applyPasswordReset($this->mailer->resetToken, new Password('newpass'));
-			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('newpass'), '10.0.0.1')->status);
+			$users->applyPasswordReset($this->mailer->resetToken, new Password('newpass1'));
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('newpass1'), '10.0.0.1')->status);
 		}
 
 		/**
@@ -504,7 +625,7 @@
 		 * @return int ID of the account.
 		 */
 		private function createVerifiedAccount(UserManager $users): int {
-			$userID = $users->register('foo@bar.net', new Password('hunter2'));
+			$userID = $users->register('foo@bar.net', new Password('hunter22'), '127.0.0.1')->userID;
 			$users->checkVerificationCode($this->mailer->token, $this->mailer->code);
 			return $userID;
 		}

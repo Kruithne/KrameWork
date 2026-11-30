@@ -15,4 +15,5 @@
 		case INVALID_TOKEN;
 		case TOKEN_EXPIRED;
 		case OAUTH_ACCOUNT;
+		case INVALID_PASSWORD;
 	}
