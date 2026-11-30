@@ -13,7 +13,9 @@ ___
 
 `UserManager` does not send mail itself. It gives verification codes and password reset tokens to an [IUserMailer](IUserMailer.md) that the application supplies.
 
-`UserManager` does not start sessions and does not limit the rate of requests. Use [UserSessionManager](UserSessionManager.md) to start a session after a successful login. Limit the rate of login requests in the application.
+`UserManager` does not start sessions. Use [UserSessionManager](UserSessionManager.md) to start a session after a successful login.
+
+`verifyLogin()` limits failed logins with a [UserThrottle](UserThrottle.md). `UserManager` does not limit the rate of other requests. Limit the rate of the register and verify endpoints in the application.
 
 User IDs are auto-increment integers. E-mail addresses are trimmed and changed to lower case.
 
@@ -33,7 +35,7 @@ $token = $users->getVerificationToken($userID);
 
 Log in:
 ```php
-$result = $users->verifyLogin($email, new Password($password));
+$result = $users->verifyLogin($email, new Password($password), HTTPContext::getRemoteAddress());
 
 if ($result->status === LoginStatus::SUCCESS)
 	$sessions->start($result->userID);
@@ -87,6 +89,20 @@ A verification expires `VERIFY_LIFETIME` (3600) seconds after it is created. Aft
 
 Call `createVerification()` to get a token for the verification. It sends a new code only if the account has no open verification, or the verification has expired. Only call it for a user that gave the correct password, for example after `verifyLogin()` returns `REQUIRES_VERIFICATION`.
 
+### Login throttle
+`verifyLogin()` counts each attempt for the e-mail address and for the client address. The counters use a window of `LOGIN_ATTEMPT_WINDOW` (900) seconds. The window starts with the first attempt.
+
+* More than `LOGIN_MAX_ATTEMPTS` (5) attempts for one e-mail address give `THROTTLED`. This applies to all e-mail addresses, also when no account exists.
+* More than `LOGIN_ADDRESS_MAX_ATTEMPTS` (20) attempts from one client address give `THROTTLED`.
+* A `THROTTLED` attempt does no password check, also when the password is correct.
+* A correct password clears the counter of the e-mail address and removes the attempt from the counter of the client address. Thus only failed attempts stay counted.
+* A successful `applyPasswordReset()` clears the counter of the e-mail address of the account.
+* An empty client address skips the client address limit. The e-mail address limit always applies.
+
+The throttle uses the `user_throttles` table. See [UserTables](UserTables.md).
+
+> **Note**: Behind a reverse proxy, give the address of the client, not the address of the proxy. Otherwise all users share one counter. See `HTTPContext::getRemoteAddress()` in [HTTPContext](../HTTP/HTTPContext.md).
+
 ### Login status
 status | description
 --- | ---
@@ -96,6 +112,7 @@ status | description
 `ACCOUNT_DISABLED` | The account has the `ACCOUNT_DISABLED` flag.
 `REQUIRES_PASSWORD_RESET` | The password is correct, but the account has the `FORCE_PASSWORD_RESET` flag. `userID` is set.
 `REQUIRES_VERIFICATION` | The password is correct, but the account is not verified. `userID` is set.
+`THROTTLED` | The e-mail address or the client address has too many attempts. The password was not checked. Show a message such as "Too many attempts. Try again later." This status does not show if an account exists.
 
 ### Password reset status
 status | description
@@ -141,12 +158,13 @@ parameter | type | description
 --- | --- | ---
 `$email` | `string` | E-mail address to check.
 ##### > verifyLogin() : `LoginResult`
-Check the e-mail address and password of a login attempt. This does not start a session. Each attempt does one password hash operation, so the response time does not show if an account exists. The result has a `status` (`LoginStatus`) and a `userID`.
+Check the e-mail address and password of a login attempt. This does not start a session. Each attempt that is not throttled does one password hash operation, so the response time does not show if an account exists. The result has a `status` (`LoginStatus`) and a `userID`. See [Login throttle](#login-throttle).
 
 parameter | type | description
 --- | --- | ---
 `$email` | `string` | E-mail address of the account.
 `$password` | `Password` | Password given for the account.
+`$clientAddress` | `string` | Address of the client, for example `HTTPContext::getRemoteAddress()`. An empty string skips the client address limit.
 ##### > getVerificationToken() : `string|null`
 Get a new verification token for the open verification of an account. The old token stops working. The code and the attempt count do not change. Returns null if the account has no open verification, or if the verification has expired.
 
@@ -180,7 +198,7 @@ parameter | type | description
 --- | --- | ---
 `$userID` | `int` | ID of the user account.
 ##### > applyPasswordReset() : `PasswordResetResult`
-Set a new password with a password reset token. This removes the `FORCE_PASSWORD_RESET` and `REQUIRES_VERIFICATION` flags, and deletes the open verification of the account. A token can be used one time. The result has a `status` (`PasswordResetStatus`: `SUCCESS`, `INVALID_TOKEN` or `TOKEN_EXPIRED`) and a `userID`. `userID` is set only for `SUCCESS`.
+Set a new password with a password reset token. This removes the `FORCE_PASSWORD_RESET` and `REQUIRES_VERIFICATION` flags, deletes the open verification of the account, and clears the login counter of the e-mail address of the account. A token can be used one time. The result has a `status` (`PasswordResetStatus`: `SUCCESS`, `INVALID_TOKEN` or `TOKEN_EXPIRED`) and a `userID`. `userID` is set only for `SUCCESS`.
 
 parameter | type | description
 --- | --- | ---

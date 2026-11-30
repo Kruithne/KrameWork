@@ -14,6 +14,7 @@
 	require_once(__DIR__ . '/PasswordResetStatus.php');
 	require_once(__DIR__ . '/PasswordResetResult.php');
 	require_once(__DIR__ . '/UnknownUserException.php');
+	require_once(__DIR__ . '/UserThrottle.php');
 
 	/**
 	 * Class UserManager
@@ -28,7 +29,12 @@
 		const VERIFY_LIFETIME = 3600;
 		const RESET_SEND_INTERVAL = 300;
 		const RESET_LIFETIME = 86400;
+		const LOGIN_MAX_ATTEMPTS = 5;
+		const LOGIN_ADDRESS_MAX_ATTEMPTS = 20;
+		const LOGIN_ATTEMPT_WINDOW = 900;
 		const USER_TABLES = ['user_sessions', 'user_permissions', 'user_verification_codes', 'user_reset_tokens', 'oauth_accounts'];
+		private const THROTTLE_LOGIN = 'login';
+		private const THROTTLE_LOGIN_ADDRESS = 'login_address';
 
 		/**
 		 * UserManager constructor.
@@ -37,7 +43,9 @@
 		 * @param Generic $db Database that contains the user tables.
 		 * @param IUserMailer $mailer Sends verification codes and password reset tokens.
 		 */
-		public function __construct(private Generic $db, private IUserMailer $mailer) {}
+		public function __construct(private Generic $db, private IUserMailer $mailer) {
+			$this->throttle = new UserThrottle($db);
+		}
 
 		/**
 		 * Register a user account that requires verification, and send the verification code.
@@ -122,35 +130,34 @@
 		/**
 		 * Check the e-mail address and password of a login attempt. This does not start a session.
 		 * Each attempt does one password hash operation, so the response time does not show if an account exists.
+		 * Each attempt is counted for the e-mail address and the client address. If one of them has too many attempts in
+		 * LOGIN_ATTEMPT_WINDOW seconds, the result is THROTTLED and the password is not checked. A correct password clears
+		 * the count of the e-mail address and removes the attempt from the count of the client address.
 		 *
 		 * @api verifyLogin
 		 * @param string $email E-mail address of the account.
 		 * @param Password $password Password given for the account.
+		 * @param string $clientAddress Address of the client. An empty string skips the limit for the client address.
 		 * @return LoginResult
+		 * @throws \PDOException
 		 */
-		public function verifyLogin(string $email, Password $password): LoginResult {
-			$row = $this->db->getRow('SELECT id, password, flags FROM user_accounts WHERE email = ?', [self::normalizeEmail($email)]);
-			$flags = $row !== null ? self::toInt($row->flags) : 0;
+		public function verifyLogin(string $email, Password $password, string $clientAddress): LoginResult {
+			$email = self::normalizeEmail($email);
+			$emailAllowed = $this->throttle->hit(self::THROTTLE_LOGIN, $email, self::LOGIN_MAX_ATTEMPTS, self::LOGIN_ATTEMPT_WINDOW);
+			$addressAllowed = $clientAddress === '' || $this->throttle->hit(self::THROTTLE_LOGIN_ADDRESS, $clientAddress, self::LOGIN_ADDRESS_MAX_ATTEMPTS, self::LOGIN_ATTEMPT_WINDOW);
 
-			if ($row === null || ($flags & UserAccountFlags::OAUTH_ACCOUNT) !== 0) {
-				self::spendHashTime($password);
-				return new LoginResult($row === null ? LoginStatus::NO_ACCOUNT : LoginStatus::INVALID_PASSWORD);
-			}
+			if (!$emailAllowed || !$addressAllowed)
+				return new LoginResult(LoginStatus::THROTTLED);
 
-			if (!$password->verify(self::toString($row->password)))
-				return new LoginResult(LoginStatus::INVALID_PASSWORD);
+			$result = $this->checkPassword($email, $password);
+			if ($result->status === LoginStatus::NO_ACCOUNT || $result->status === LoginStatus::INVALID_PASSWORD)
+				return $result;
 
-			if (($flags & UserAccountFlags::ACCOUNT_DISABLED) !== 0)
-				return new LoginResult(LoginStatus::ACCOUNT_DISABLED);
+			$this->throttle->clear(self::THROTTLE_LOGIN, $email);
+			if ($clientAddress !== '')
+				$this->throttle->forgive(self::THROTTLE_LOGIN_ADDRESS, $clientAddress);
 
-			$userID = self::toInt($row->id);
-			if (($flags & UserAccountFlags::FORCE_PASSWORD_RESET) !== 0)
-				return new LoginResult(LoginStatus::REQUIRES_PASSWORD_RESET, $userID);
-
-			if (($flags & UserAccountFlags::REQUIRES_VERIFICATION) !== 0)
-				return new LoginResult(LoginStatus::REQUIRES_VERIFICATION, $userID);
-
-			return new LoginResult(LoginStatus::SUCCESS, $userID);
+			return $result;
 		}
 
 		/**
@@ -280,8 +287,8 @@
 		}
 
 		/**
-		 * Set a new password with a password reset token. This removes the FORCE_PASSWORD_RESET and REQUIRES_VERIFICATION flags.
-		 * A token is valid for RESET_LIFETIME seconds and can be used one time.
+		 * Set a new password with a password reset token. This removes the FORCE_PASSWORD_RESET and REQUIRES_VERIFICATION flags,
+		 * and clears the login attempt count of the e-mail address. A token is valid for RESET_LIFETIME seconds and can be used one time.
 		 *
 		 * @api applyPasswordReset
 		 * @param string $token Password reset token.
@@ -291,7 +298,10 @@
 		 */
 		public function applyPasswordReset(string $token, Password $password): PasswordResetResult {
 			$tokenHash = self::hashSecret($token);
-			$row = $this->db->getRow('SELECT user_id, reset_sent FROM user_reset_tokens WHERE reset_token = ?', [$tokenHash]);
+			$row = $this->db->getRow(
+				'SELECT t.user_id, t.reset_sent, a.email FROM user_reset_tokens t INNER JOIN user_accounts a ON a.id = t.user_id WHERE t.reset_token = ?',
+				[$tokenHash]
+			);
 			if ($row === null)
 				return new PasswordResetResult(PasswordResetStatus::INVALID_TOKEN);
 
@@ -321,6 +331,7 @@
 				throw $e;
 			}
 
+			$this->throttle->clear(self::THROTTLE_LOGIN, self::normalizeEmail(self::toString($row->email)));
 			return new PasswordResetResult(PasswordResetStatus::SUCCESS, $userID);
 		}
 
@@ -396,6 +407,38 @@
 			}
 
 			return $deleted > 0;
+		}
+
+		/**
+		 * Check the password of the account with an e-mail address.
+		 *
+		 * @param string $email Normalized e-mail address of the account.
+		 * @param Password $password Password given for the account.
+		 * @return LoginResult
+		 */
+		private function checkPassword(string $email, Password $password): LoginResult {
+			$row = $this->db->getRow('SELECT id, password, flags FROM user_accounts WHERE email = ?', [$email]);
+			$flags = $row !== null ? self::toInt($row->flags) : 0;
+
+			if ($row === null || ($flags & UserAccountFlags::OAUTH_ACCOUNT) !== 0) {
+				self::spendHashTime($password);
+				return new LoginResult($row === null ? LoginStatus::NO_ACCOUNT : LoginStatus::INVALID_PASSWORD);
+			}
+
+			if (!$password->verify(self::toString($row->password)))
+				return new LoginResult(LoginStatus::INVALID_PASSWORD);
+
+			if (($flags & UserAccountFlags::ACCOUNT_DISABLED) !== 0)
+				return new LoginResult(LoginStatus::ACCOUNT_DISABLED);
+
+			$userID = self::toInt($row->id);
+			if (($flags & UserAccountFlags::FORCE_PASSWORD_RESET) !== 0)
+				return new LoginResult(LoginStatus::REQUIRES_PASSWORD_RESET, $userID);
+
+			if (($flags & UserAccountFlags::REQUIRES_VERIFICATION) !== 0)
+				return new LoginResult(LoginStatus::REQUIRES_VERIFICATION, $userID);
+
+			return new LoginResult(LoginStatus::SUCCESS, $userID);
 		}
 
 		/**
@@ -503,4 +546,9 @@
 		private static function toString(mixed $value): string {
 			return \is_scalar($value) ? (string) $value : '';
 		}
+
+		/**
+		 * @var UserThrottle
+		 */
+		private UserThrottle $throttle;
 	}

@@ -12,6 +12,7 @@
 	use KrameWork\Users\Schema\UserPermissionsTable;
 	use KrameWork\Users\Schema\UserResetTokensTable;
 	use KrameWork\Users\Schema\UserSessionsTable;
+	use KrameWork\Users\Schema\UserThrottlesTable;
 	use KrameWork\Users\Schema\UserVerificationCodesTable;
 	use KrameWork\Users\SendCodeStatus;
 	use KrameWork\Users\UserAccountFlags;
@@ -26,6 +27,7 @@
 	require_once(__DIR__ . '/../src/Users/Schema/UserPermissionsTable.php');
 	require_once(__DIR__ . '/../src/Users/Schema/UserResetTokensTable.php');
 	require_once(__DIR__ . '/../src/Users/Schema/UserSessionsTable.php');
+	require_once(__DIR__ . '/../src/Users/Schema/UserThrottlesTable.php');
 	require_once(__DIR__ . '/../src/Users/Schema/UserVerificationCodesTable.php');
 
 	class UserManagerTest extends PHPUnit\Framework\TestCase
@@ -37,7 +39,7 @@
 			$users = $this->createManager();
 			$userID = $users->register('foo@bar.net', new Password('hunter2'));
 
-			$result = $users->verifyLogin('foo@bar.net', new Password('hunter2'));
+			$result = $users->verifyLogin('foo@bar.net', new Password('hunter2'), '127.0.0.1');
 			$this->assertSame(LoginStatus::REQUIRES_VERIFICATION, $result->status);
 			$this->assertSame($userID, $result->userID);
 		}
@@ -52,7 +54,7 @@
 			$result = $users->checkVerificationCode($this->mailer->token, $this->mailer->code);
 			$this->assertSame(VerificationStatus::SUCCESS, $result->status);
 			$this->assertSame($userID, $result->userID);
-			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter2'))->status);
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter2'), '127.0.0.1')->status);
 		}
 
 		/**
@@ -63,7 +65,7 @@
 			$users->register(' Foo@Bar.net ', new Password('hunter2'));
 
 			$this->assertTrue($users->emailInUse('foo@bar.net'));
-			$this->assertSame(LoginStatus::REQUIRES_VERIFICATION, $users->verifyLogin('FOO@BAR.NET', new Password('hunter2'))->status);
+			$this->assertSame(LoginStatus::REQUIRES_VERIFICATION, $users->verifyLogin('FOO@BAR.NET', new Password('hunter2'), '127.0.0.1')->status);
 		}
 
 		/**
@@ -85,7 +87,7 @@
 			$users = $this->createManager();
 			$users->register('foo@bar.net', new Password('hunter2'));
 
-			$result = $users->verifyLogin('foo@bar.net', new Password('wrong'));
+			$result = $users->verifyLogin('foo@bar.net', new Password('wrong'), '127.0.0.1');
 			$this->assertSame(LoginStatus::INVALID_PASSWORD, $result->status);
 			$this->assertNull($result->userID);
 		}
@@ -256,8 +258,8 @@
 			$this->assertSame(PasswordResetStatus::SUCCESS, $users->requestPasswordReset('foo@bar.net'));
 			$this->assertSame(PasswordResetStatus::SUCCESS, $users->applyPasswordReset($this->mailer->resetToken, new Password('newpass'))->status);
 
-			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('newpass'))->status);
-			$this->assertSame(LoginStatus::INVALID_PASSWORD, $users->verifyLogin('foo@bar.net', new Password('hunter2'))->status);
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('newpass'), '127.0.0.1')->status);
+			$this->assertSame(LoginStatus::INVALID_PASSWORD, $users->verifyLogin('foo@bar.net', new Password('hunter2'), '127.0.0.1')->status);
 		}
 
 		/**
@@ -280,7 +282,7 @@
 			$users->requestPasswordReset('foo@bar.net');
 
 			$users->applyPasswordReset($this->mailer->resetToken, new Password('newpass'));
-			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('newpass'))->status);
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('newpass'), '127.0.0.1')->status);
 		}
 
 		/**
@@ -364,6 +366,98 @@
 		}
 
 		/**
+		 * Test that a login after the maximum number of failed logins for an e-mail address is throttled, also with the correct password.
+		 */
+		public function testLoginIsThrottledAfterMaxAttempts() {
+			$users = $this->createManager();
+			$this->createVerifiedAccount($users);
+			$this->failLogins($users, 'foo@bar.net', UserManager::LOGIN_MAX_ATTEMPTS);
+
+			$this->assertSame(LoginStatus::THROTTLED, $users->verifyLogin('foo@bar.net', new Password('hunter2'), '10.0.0.1')->status);
+		}
+
+		/**
+		 * Test that logins for an e-mail address with no account are throttled, so the throttle does not show if an account exists.
+		 */
+		public function testLoginWithNoAccountIsThrottled() {
+			$users = $this->createManager();
+			$this->failLogins($users, 'none@bar.net', UserManager::LOGIN_MAX_ATTEMPTS);
+
+			$this->assertSame(LoginStatus::THROTTLED, $users->verifyLogin('none@bar.net', new Password('wrong'), '10.0.0.1')->status);
+		}
+
+		/**
+		 * Test that after the maximum number of failed logins from a client address, logins from that address are throttled for other e-mail addresses.
+		 */
+		public function testLoginIsThrottledForClientAddress() {
+			$users = $this->createManager();
+			$this->createVerifiedAccount($users);
+			for ($i = 0; $i < UserManager::LOGIN_ADDRESS_MAX_ATTEMPTS; $i++)
+				$this->assertSame(LoginStatus::NO_ACCOUNT, $users->verifyLogin('user' . $i . '@bar.net', new Password('wrong'), '127.0.0.1')->status);
+
+			$this->assertSame(LoginStatus::THROTTLED, $users->verifyLogin('foo@bar.net', new Password('hunter2'), '127.0.0.1')->status);
+		}
+
+		/**
+		 * Test that an empty client address skips the client address limit.
+		 */
+		public function testEmptyClientAddressIsNotThrottled() {
+			$users = $this->createManager();
+			for ($i = 0; $i <= UserManager::LOGIN_ADDRESS_MAX_ATTEMPTS; $i++)
+				$this->assertSame(LoginStatus::NO_ACCOUNT, $users->verifyLogin('user' . $i . '@bar.net', new Password('wrong'), '')->status);
+		}
+
+		/**
+		 * Test that a correct login clears the failed logins of the e-mail address.
+		 */
+		public function testCorrectLoginClearsAttempts() {
+			$users = $this->createManager();
+			$this->createVerifiedAccount($users);
+			$this->failLogins($users, 'foo@bar.net', UserManager::LOGIN_MAX_ATTEMPTS - 1);
+
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter2'), '10.0.0.1')->status);
+			$this->failLogins($users, 'foo@bar.net', UserManager::LOGIN_MAX_ATTEMPTS);
+		}
+
+		/**
+		 * Test that a correct login is not counted for the client address, so only failed logins are counted.
+		 */
+		public function testCorrectLoginIsNotCountedForClientAddress() {
+			$users = $this->createManager();
+			$this->createVerifiedAccount($users);
+			for ($i = 1; $i < UserManager::LOGIN_ADDRESS_MAX_ATTEMPTS; $i++)
+				$users->verifyLogin('user' . $i . '@bar.net', new Password('wrong'), '127.0.0.1');
+
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter2'), '127.0.0.1')->status);
+			$this->assertSame(LoginStatus::NO_ACCOUNT, $users->verifyLogin('other@bar.net', new Password('wrong'), '127.0.0.1')->status);
+		}
+
+		/**
+		 * Test that the login throttle ends when the attempt window ends.
+		 */
+		public function testLoginThrottleEndsAfterWindow() {
+			$users = $this->createManager();
+			$this->createVerifiedAccount($users);
+			$this->failLogins($users, 'foo@bar.net', UserManager::LOGIN_MAX_ATTEMPTS);
+			$this->db->execute('UPDATE user_throttles SET expires = expires - ?', [UserManager::LOGIN_ATTEMPT_WINDOW]);
+
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('hunter2'), '10.0.0.1')->status);
+		}
+
+		/**
+		 * Test that a password reset clears the failed logins of the e-mail address of the account.
+		 */
+		public function testPasswordResetClearsLoginAttempts() {
+			$users = $this->createManager();
+			$this->createVerifiedAccount($users);
+			$this->failLogins($users, 'foo@bar.net', UserManager::LOGIN_MAX_ATTEMPTS);
+			$users->requestPasswordReset('foo@bar.net');
+
+			$users->applyPasswordReset($this->mailer->resetToken, new Password('newpass'));
+			$this->assertSame(LoginStatus::SUCCESS, $users->verifyLogin('foo@bar.net', new Password('newpass'), '10.0.0.1')->status);
+		}
+
+		/**
 		 * Give incorrect codes for the mailed verification token until the verification is locked.
 		 * @param UserManager $users User manager.
 		 */
@@ -372,6 +466,17 @@
 				$this->assertSame(VerificationStatus::INVALID_CODE, $users->checkVerificationCode($this->mailer->token, '10000')->status);
 
 			$this->assertSame(VerificationStatus::TOO_MANY_ATTEMPTS, $users->checkVerificationCode($this->mailer->token, '10000')->status);
+		}
+
+		/**
+		 * Give failed logins for an e-mail address, each from a different client address. Each login must not be throttled.
+		 * @param UserManager $users User manager.
+		 * @param string $email E-mail address of the logins.
+		 * @param int $count Number of failed logins.
+		 */
+		private function failLogins(UserManager $users, string $email, int $count): void {
+			for ($i = 0; $i < $count; $i++)
+				$this->assertNotSame(LoginStatus::THROTTLED, $users->verifyLogin($email, new Password('wrong'), '10.0.1.' . $i)->status);
 		}
 
 		/**
@@ -389,7 +494,7 @@
 		 */
 		private function timeLogin(UserManager $users, string $email): int {
 			$start = \hrtime(true);
-			$users->verifyLogin($email, new Password('wrong'));
+			$users->verifyLogin($email, new Password('wrong'), '127.0.0.1');
 			return \hrtime(true) - $start;
 		}
 
@@ -417,6 +522,7 @@
 			(new UserPermissionsTable($db, $meta))->create();
 			(new UserSessionsTable($db, $meta))->create();
 			(new OAuthAccountsTable($db, $meta))->create();
+			(new UserThrottlesTable($db, $meta))->create();
 
 			$this->mailer = new class implements IUserMailer {
 				public string $token = '';

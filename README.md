@@ -92,6 +92,7 @@ KrameWork is an OOP PHP toolkit for building websites and scripts. It provides i
 	- [UserManager](docs/Users/UserManager.md)
 	- [UserSessionManager](docs/Users/UserSessionManager.md)
 	- [UserSession](docs/Users/UserSession.md)
+	- [UserThrottle](docs/Users/UserThrottle.md)
 	- [UserAccountFlags](docs/Users/UserAccountFlags.md)
 	- [IUserMailer](docs/Users/IUserMailer.md)
 	- [OAuthManager](docs/Users/OAuthManager.md)

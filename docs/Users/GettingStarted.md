@@ -16,6 +16,7 @@ class | purpose
 [UserManager](UserManager.md) | Register accounts, check logins, verify accounts, reset passwords, set flags and permissions.
 [UserSessionManager](UserSessionManager.md) | Start, find and end sessions. A cookie identifies the session.
 [OAuthManager](OAuthManager.md) | Log in with Google, Microsoft or another OpenID Connect provider.
+[UserThrottle](UserThrottle.md) | Count attempts in a time window. `UserManager` uses it to limit failed logins.
 [IUserMailer](IUserMailer.md) | The application implements this to send verification codes and password reset tokens.
 [UserTables](UserTables.md) | The managed tables of the user system.
 
@@ -104,6 +105,7 @@ ___
 	use KrameWork\Users\Schema\UserPermissionsTable;
 	use KrameWork\Users\Schema\UserResetTokensTable;
 	use KrameWork\Users\Schema\UserSessionsTable;
+	use KrameWork\Users\Schema\UserThrottlesTable;
 	use KrameWork\Users\Schema\UserVerificationCodesTable;
 
 	require_once(__DIR__ . '/bootstrap.php');
@@ -128,6 +130,7 @@ ___
 	$manager->userPermissions = new UserPermissionsTable($db, $meta);
 	$manager->oauthAccounts = new OAuthAccountsTable($db, $meta);
 	$manager->oauthStates = new OAuthStatesTable($db, $meta);
+	$manager->userThrottles = new UserThrottlesTable($db, $meta);
 	$manager->profiles = new ProfilesTable($db, $meta);
 
 	print_r($manager->updateSchema());
@@ -184,6 +187,8 @@ A correct code verifies the account and logs the user in.
 
 #### Log in
 `verifyLogin()` does not start a session. Start the session for `SUCCESS` only. An account that is not verified gets a new code if it has no open verification, or if the verification has expired.
+
+`verifyLogin()` limits failed logins for each e-mail address and each client address. Behind a reverse proxy, give the address of the client, not the address of the proxy. See `HTTPContext::getRemoteAddress()` in [HTTPContext](../HTTP/HTTPContext.md).
 ```php
 <?php
 	use KrameWork\HTTP\HTTPContext;
@@ -193,7 +198,7 @@ A correct code verifies the account and logs the user in.
 	require_once(__DIR__ . '/bootstrap.php');
 
 	[$email, $password] = HTTPContext::getFormDataValues('email', 'password');
-	$result = $users->verifyLogin((string) $email, new Password((string) $password));
+	$result = $users->verifyLogin((string) $email, new Password((string) $password), HTTPContext::getRemoteAddress());
 
 	switch ($result->status) {
 		case LoginStatus::SUCCESS:
@@ -210,6 +215,9 @@ A correct code verifies the account and logs the user in.
 
 		case LoginStatus::ACCOUNT_DISABLED:
 			respond(['error' => 'This account is disabled']);
+
+		case LoginStatus::THROTTLED:
+			respond(['error' => 'Too many attempts. Try again later.']);
 
 		default:
 			respond(['error' => 'Incorrect e-mail address or password']);
@@ -350,6 +358,7 @@ $sessions->endAll($userID);
 ___
 ### Application tasks
 The user system does not do these tasks. The application must do them:
-* Limit the rate of requests to the login, register and verify endpoints. `UserManager` limits only the mails it sends.
+* Limit the rate of requests to the register and verify endpoints. `UserManager` limits failed logins and the mails it sends. To limit other endpoints, use [UserThrottle](UserThrottle.md).
+* Behind a reverse proxy, give the address of the client to `verifyLogin()`, not the address of the proxy.
 * Check the input before it calls the managers, for example the format of the e-mail address and the length of the password.
 * Call `UserSessionManager::start()` and `endCurrent()` before output starts, because they set a cookie.

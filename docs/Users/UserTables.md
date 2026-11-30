@@ -23,10 +23,13 @@ class | table | used by
 `UserPermissionsTable` | `user_permissions` | `UserManager`
 `OAuthAccountsTable` | `oauth_accounts` | `OAuthManager`, `UserManager::deleteAccount()`
 `OAuthStatesTable` | `oauth_states` | `OAuthManager`
+`UserThrottlesTable` | `user_throttles` | `UserThrottle`, `UserManager::verifyLogin()`
 
 All times are Unix times in seconds.
 
 The tables store a SHA-256 hash of each session ID, verification token, verification code and password reset token. A leaked table does not give these values.
+
+`user_throttles` stores a SHA-256 hash of the action and subject of each counter. It holds no e-mail addresses and no IP addresses. A new counter deletes the expired counters.
 
 > **Note**: Do not add revisions to these tables. A later KrameWork version can add revisions, and the version numbers would conflict. Keep application data in application tables with a `user_id` column.
 ___
@@ -42,6 +45,7 @@ $manager->userResetTokens = new UserResetTokensTable($db, $meta);
 $manager->userPermissions = new UserPermissionsTable($db, $meta);
 $manager->oauthAccounts = new OAuthAccountsTable($db, $meta);
 $manager->oauthStates = new OAuthStatesTable($db, $meta);
+$manager->userThrottles = new UserThrottlesTable($db, $meta);
 
 $manager->updateSchema();
 ```
