@@ -47,6 +47,8 @@ KrameWork is an OOP PHP toolkit for building websites and scripts. It provides i
 	- [XSSProtectionHeader](docs/HTTP/XSSProtectionHeader.md)
 	- [WebRequest](docs/HTTP/Request/WebRequest.md)
 	- [JSONRequest](docs/HTTP/Request/JSONRequest.md)
+	- [Webhook](docs/HTTP/Webhook.md)
+	- [GitHubWebhook](docs/HTTP/GitHubWebhook.md)
 - **Mailing**
 	- [Mail](docs/Mailing/Mail.md)
 	- [MailTemplate](docs/Mailing/MailTemplate.md)
