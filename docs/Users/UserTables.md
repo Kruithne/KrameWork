@@ -29,7 +29,9 @@ All times are Unix times in seconds.
 
 `user_sessions` has the columns `created` (creation of the session), `updated` (last change of the account data, see `UserSessionManager::refresh()`) and `last_active` (last activity of the session). `UserSessionManager` uses `created` and `last_active` for the absolute lifetime and the idle timeout. A new session deletes the expired sessions.
 
-The tables store a SHA-256 hash of each session ID, verification token, verification code and password reset token. A leaked table does not give these values.
+The tables store a SHA-256 hash of each session ID, verification token, verification code, password reset token and OAuth state token. A leaked table does not give these values.
+
+`oauth_states` also stores the PKCE code verifier, the redirect URI, the provider and, for a link, the user ID of each login. The code verifier is stored as plain text, because the token request sends it. It is not useful without the authorization code and the client secret.
 
 `user_throttles` stores a SHA-256 hash of the action and subject of each counter. It holds no e-mail addresses and no IP addresses. A new counter deletes the expired counters.
 

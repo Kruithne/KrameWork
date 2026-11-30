@@ -19,7 +19,9 @@ If the account of an identity does not exist, the next login deletes the link an
 
 `OAuthManager` does not start sessions. Use [UserSessionManager](UserSessionManager.md) to start a session after a successful login.
 
-A state token protects each login against cross-site request forgery. A state token can be used one time, and is valid for `STATE_LIFETIME` (600) seconds.
+A state token protects each login against cross-site request forgery. A state token can be used one time, and is valid for `STATE_LIFETIME` (600) seconds. The `oauth_states` table stores a SHA-256 hash of each state token, so a leaked table does not give state tokens.
+
+If the user cancels the login at the provider, the provider sends an `error` parameter to the callback URL in place of a code. Give the state to `cancel()`. This deletes the state token and the state cookie.
 
 `getAuthorizationURL()` and `getLinkURL()` send the state token in the `oauth_state` cookie (`STATE_COOKIE_NAME`). The cookie is `HttpOnly` and `SameSite=Lax`, with the path `/`. `callback()` accepts a state only if it matches this cookie, and then deletes the cookie. This stops an attacker from sending a callback link of their own login to a different browser. Call `getAuthorizationURL()` or `getLinkURL()` before output starts, and use the same domain for the callback URL.
 
@@ -27,11 +29,11 @@ A user can complete one login at a time in a browser. A new login replaces the s
 
 Each login uses PKCE (`S256`) and a nonce. The token request sends the code verifier of the login. The ID token must contain the nonce of the login. This stops a stolen authorization code from being used in a different login.
 
-`OAuthManager` checks the signature, nonce, issuer, audience, expiry (`exp`), issue time (`iat`) and, if present, the `nbf` claim of the ID token. The token must be signed with RS256 by a key in the JWKS of the provider. The time claims can differ from the server clock by `CLOCK_SKEW` (60) seconds.
+`OAuthManager` checks the signature, nonce, issuer, audience, expiry (`exp`), issue time (`iat`) and, if present, the `nbf` claim of the ID token. The token must be signed with RS256 by a key in the JWKS of the provider. `OAuthManager` does not use a JWKS key with an `alg` member other than `RS256`. The `sub` claim can have at most `SUBJECT_MAX_LENGTH` (255) characters. The time claims can differ from the server clock by `CLOCK_SKEW` (60) seconds.
 
 `OAuthManager` keeps the signing keys for `KEYS_LIFETIME` (3600) seconds. Give an `IDataCache` (for example `APCu`) to keep the keys between requests. Without a cache, each request gets the keys again. If a token has an unknown key ID, `OAuthManager` gets the keys again, at most one time in `KEYS_REFETCH_COOLDOWN` (300) seconds. This handles key rotation by the provider.
 
-If the ID token has no e-mail address, `OAuthManager` requests it from the UserInfo endpoint. The login fails if the provider does not mark the e-mail address as verified. See `emailVerifiedClaim` in [OAuthProvider](OAuthProvider.md).
+If the ID token has no e-mail address, `OAuthManager` requests it from the UserInfo endpoint. The e-mail address must be valid and have at most `EMAIL_MAX_LENGTH` (254) characters. The login fails if the provider does not mark the e-mail address as verified. See `emailVerifiedClaim` in [OAuthProvider](OAuthProvider.md).
 ___
 ### Examples
 Start a login:
@@ -48,6 +50,13 @@ Complete the login on the callback URL:
 ```php
 $state = HTTPContext::getQueryDataValue('state');
 $code = HTTPContext::getQueryDataValue('code');
+
+if (HTTPContext::getQueryDataValue('error') !== null) {
+	if (\is_string($state))
+		$oauth->cancel($state);
+
+	return redirect('/login?error=oauth_cancelled');
+}
 
 if (!\is_string($state) || !\is_string($code))
 	return redirect('/login?error=oauth');
@@ -87,8 +96,8 @@ status | description
 `INVALID_STATE` | The state token does not exist, was used or expired, does not match the state cookie, or the user ID of a link does not match.
 `UNKNOWN_PROVIDER` | The provider of the state token is not configured.
 `TOKEN_EXCHANGE_FAILED` | The token endpoint did not return an ID token.
-`INVALID_ID_TOKEN` | The ID token is malformed, or the signature, nonce, issuer, audience or time claims are not valid.
-`MISSING_EMAIL` | The provider did not give an e-mail address.
+`INVALID_ID_TOKEN` | The ID token is malformed, the signature, nonce, issuer, audience or time claims are not valid, or the `sub` claim is longer than `SUBJECT_MAX_LENGTH`.
+`MISSING_EMAIL` | The provider did not give an e-mail address, or the e-mail address is not valid or is longer than `EMAIL_MAX_LENGTH`.
 `EMAIL_NOT_VERIFIED` | The provider does not mark the e-mail address as verified.
 `EMAIL_IN_USE` | A different account uses the e-mail address.
 `ACCOUNT_NOT_FOUND` | The account of a link does not exist.
@@ -141,3 +150,9 @@ parameter | type | description
 `$state` | `string` | State parameter of the callback.
 `$code` | `string` | Code parameter of the callback.
 `$userID` | `int|null` | ID of the logged in user account. A link completes only if this is the user ID given to `getLinkURL()`. **Default: null**.
+##### > cancel() : `void`
+Cancel a login or link, for example when the provider sends an `error` parameter to the callback URL in place of a code. This deletes the state token only if the state matches the state cookie. This always deletes the state cookie.
+
+parameter | type | description
+--- | --- | ---
+`$state` | `string` | State parameter of the callback.

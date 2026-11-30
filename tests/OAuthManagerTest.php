@@ -447,6 +447,77 @@
 		}
 
 		/**
+		 * Test that the value of a state row in the database is not accepted as a state token.
+		 */
+		public function testStoredStateIsNotStateToken() {
+			$oauth = $this->createManager();
+			$query = $this->start($oauth, 'google');
+			$stored = (string) $this->db->getValue('SELECT state FROM oauth_states');
+			$_COOKIE[OAuthManager::STATE_COOKIE_NAME] = $stored;
+			$oauth->tokens = (object) ['id_token' => $this->createToken($this->createClaims(['nonce' => $query['nonce']]))];
+
+			$this->assertNotSame($query['state'], $stored);
+			$this->assertSame(OAuthStatus::INVALID_STATE, $oauth->callback($stored, 'code')->status);
+		}
+
+		/**
+		 * Test that a cancelled login cannot be completed.
+		 */
+		public function testCancelledStateIsRejected() {
+			$oauth = $this->createManager();
+			$query = $this->start($oauth, 'google');
+			$oauth->tokens = (object) ['id_token' => $this->createToken($this->createClaims(['nonce' => $query['nonce']]))];
+			$oauth->cancel($query['state']);
+
+			$this->assertSame(OAuthStatus::INVALID_STATE, $oauth->callback($query['state'], 'code')->status);
+		}
+
+		/**
+		 * Test that a cancel with a state that is not in the state cookie does not cancel the login of that state.
+		 */
+		public function testCancelWithStateOfOtherBrowserKeepsState() {
+			$oauth = $this->createManager();
+			$victim = $this->start($oauth, 'google');
+			$victimCookie = $oauth->stateCookie;
+			$this->start($oauth, 'google');
+			$oauth->cancel($victim['state']);
+
+			$_COOKIE[OAuthManager::STATE_COOKIE_NAME] = $victimCookie;
+			$oauth->tokens = (object) ['id_token' => $this->createToken($this->createClaims(['nonce' => $victim['nonce']]))];
+			$this->assertSame(OAuthStatus::SUCCESS, $oauth->callback($victim['state'], 'code')->status);
+		}
+
+		/**
+		 * Test that an ID token with a subject longer than SUBJECT_MAX_LENGTH is rejected.
+		 */
+		public function testLongSubjectIsRejected() {
+			$oauth = $this->createManager();
+			$claims = $this->createClaims(['sub' => \str_repeat('a', OAuthManager::SUBJECT_MAX_LENGTH + 1)]);
+
+			$this->assertSame(OAuthStatus::INVALID_ID_TOKEN, $this->login($oauth, 'google', $claims)->status);
+		}
+
+		/**
+		 * Test that an e-mail address that is not valid is rejected.
+		 */
+		public function testInvalidEmailIsRejected() {
+			$oauth = $this->createManager();
+			$claims = $this->createClaims(['email' => 'foo']);
+
+			$this->assertSame(OAuthStatus::MISSING_EMAIL, $this->login($oauth, 'google', $claims)->status);
+		}
+
+		/**
+		 * Test that a JWKS key for an algorithm other than RS256 is not used to check an ID token.
+		 */
+		public function testKeyForOtherAlgorithmIsSkipped() {
+			$oauth = $this->createManager();
+			$oauth->jwks->keys[0]->alg = 'RS512';
+
+			$this->assertSame(OAuthStatus::INVALID_ID_TOKEN, $this->login($oauth, 'google', $this->createClaims())->status);
+		}
+
+		/**
 		 * Test that the signing keys are requested one time for many logins.
 		 */
 		public function testKeysAreCached() {

@@ -33,7 +33,7 @@
 		public function versionLog(): array {
 			return [
 				new TableVersion(1, [
-					'CREATE TABLE oauth_states (state VARCHAR(64) NOT NULL PRIMARY KEY, provider VARCHAR(50) NOT NULL, redirect_uri VARCHAR(500) NOT NULL, created BIGINT NOT NULL, code_verifier VARCHAR(64) NULL, user_id BIGINT NULL)',
+					'CREATE TABLE oauth_states (state VARCHAR(64) NOT NULL PRIMARY KEY, provider VARCHAR(50) NOT NULL, redirect_uri VARCHAR(500) NOT NULL, created BIGINT NOT NULL, code_verifier VARCHAR(64) NOT NULL, user_id BIGINT NULL)',
 					'CREATE INDEX oauth_states_created ON oauth_states (created)'
 				])
 			];

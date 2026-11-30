@@ -338,7 +338,7 @@ Send the user to the authorization URL of the provider:
 	\header('Location: ' . ($url ?? '/login?error=unknown_provider'));
 ```
 
-The provider sends the user back to the callback URL. For a new account, `registered` is true. The example fills the profile from the claims of the ID token.
+The provider sends the user back to the callback URL. For a new account, `registered` is true. The example fills the profile from the claims of the ID token. If the user cancels the login, the provider sends an `error` parameter in place of a code. Give the state to `cancel()`.
 ```php
 <?php
 	// auth/callback.php
@@ -347,7 +347,15 @@ The provider sends the user back to the callback URL. For a new account, `regist
 
 	require_once(__DIR__ . '/../bootstrap.php');
 
-	[$state, $code] = HTTPContext::getQueryDataValues('state', 'code');
+	[$state, $code, $error] = HTTPContext::getQueryDataValues('state', 'code', 'error');
+	if (\is_string($error)) {
+		if (\is_string($state))
+			$oauth->cancel($state);
+
+		\header('Location: /login?error=oauth_cancelled');
+		exit;
+	}
+
 	if (!\is_string($state) || !\is_string($code)) {
 		\header('Location: /login?error=oauth');
 		exit;

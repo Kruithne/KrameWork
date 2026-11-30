@@ -32,6 +32,8 @@
 		const KEYS_REFETCH_COOLDOWN = 300;
 		const REQUEST_TIMEOUT = 10;
 		const CLOCK_SKEW = 60;
+		const SUBJECT_MAX_LENGTH = 255;
+		const EMAIL_MAX_LENGTH = 254;
 		const GUID_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i';
 
 		/**
@@ -134,8 +136,9 @@
 			if (!\is_string($cookie) || !\hash_equals($cookie, $state))
 				return new OAuthResult(OAuthStatus::INVALID_STATE);
 
-			$row = $this->db->getRow('SELECT provider, redirect_uri, code_verifier, user_id, created FROM oauth_states WHERE state = ?', [$state]);
-			if ($row === null || $this->db->execute('DELETE FROM oauth_states WHERE state = ?', [$state]) !== 1)
+			$stateHash = self::hashState($state);
+			$row = $this->db->getRow('SELECT provider, redirect_uri, code_verifier, user_id, created FROM oauth_states WHERE state = ?', [$stateHash]);
+			if ($row === null || $this->db->execute('DELETE FROM oauth_states WHERE state = ?', [$stateHash]) !== 1)
 				return new OAuthResult(OAuthStatus::INVALID_STATE);
 
 			if (!\is_numeric($row->created) || (int) $row->created < \time() - self::STATE_LIFETIME || !\is_string($row->code_verifier))
@@ -156,7 +159,7 @@
 
 			$claims = $this->decodeIDToken($provider, $idToken);
 			$subject = $claims->sub ?? null;
-			if ($claims === null || !self::isValidClaims($provider, $claims, self::createNonce($state)) || !\is_string($subject) || $subject === '')
+			if ($claims === null || !self::isValidClaims($provider, $claims, self::createNonce($state)) || !\is_string($subject) || $subject === '' || \strlen($subject) > self::SUBJECT_MAX_LENGTH)
 				return new OAuthResult(OAuthStatus::INVALID_ID_TOKEN);
 
 			if ($linkUserID !== null)
@@ -171,13 +174,28 @@
 			}
 
 			$email = $source->email ?? null;
-			if (!\is_string($email) || $email === '')
+			$email = \is_string($email) ? \strtolower(\trim($email)) : '';
+			if (\strlen($email) > self::EMAIL_MAX_LENGTH || \filter_var($email, \FILTER_VALIDATE_EMAIL) === false)
 				return new OAuthResult(OAuthStatus::MISSING_EMAIL);
 
 			if (!self::isEmailVerified($provider, $source))
 				return new OAuthResult(OAuthStatus::EMAIL_NOT_VERIFIED);
 
-			return $this->login($provider->name, $subject, \strtolower(\trim($email)), $claims);
+			return $this->login($provider->name, $subject, $email, $claims);
+		}
+
+		/**
+		 * Cancel an OAuth login or link, for example when the provider sends an error parameter to the callback URL in place of a code.
+		 * The state is deleted only if it matches the state cookie of the browser. The state cookie is always removed.
+		 *
+		 * @api cancel
+		 * @param string $state State parameter of the callback.
+		 */
+		public function cancel(string $state): void {
+			$cookie = $_COOKIE[self::STATE_COOKIE_NAME] ?? null;
+			$this->sendStateCookie('', 1);
+			if (\is_string($cookie) && \hash_equals($cookie, $state))
+				$this->db->execute('DELETE FROM oauth_states WHERE state = ?', [self::hashState($state)]);
 		}
 
 		/**
@@ -277,7 +295,7 @@
 			$this->db->execute('DELETE FROM oauth_states WHERE created < ?', [$time - self::STATE_LIFETIME]);
 			$this->db->execute(
 				'INSERT INTO oauth_states (state, provider, redirect_uri, code_verifier, user_id, created) VALUES (?, ?, ?, ?, ?, ?)',
-				[$state, $config->name, $this->callbackURL, $codeVerifier, $userID, $time]
+				[self::hashState($state), $config->name, $this->callbackURL, $codeVerifier, $userID, $time]
 			);
 			$this->sendStateCookie($state, $time + self::STATE_LIFETIME);
 
@@ -515,7 +533,7 @@
 				return $keys;
 
 			foreach ($list as $jwk) {
-				if (!$jwk instanceof \stdClass || ($jwk->kty ?? null) !== 'RSA' || ($jwk->use ?? 'sig') !== 'sig')
+				if (!$jwk instanceof \stdClass || ($jwk->kty ?? null) !== 'RSA' || ($jwk->use ?? 'sig') !== 'sig' || ($jwk->alg ?? 'RS256') !== 'RS256')
 					continue;
 
 				$keyID = $jwk->kid ?? null;
@@ -593,12 +611,22 @@
 		}
 
 		/**
-		 * Create the nonce of a login from its state token.
+		 * Create the nonce of a login from its state token. The nonce is an HMAC of the state, so it is not equal to the stored hash of the state.
 		 *
 		 * @param string $state State token of the login.
 		 * @return string
 		 */
 		private static function createNonce(string $state): string {
+			return \hash_hmac('sha256', 'nonce', $state);
+		}
+
+		/**
+		 * Get the SHA-256 hash of a state token. The database stores only the hash.
+		 *
+		 * @param string $state State token.
+		 * @return string
+		 */
+		private static function hashState(string $state): string {
 			return \hash('sha256', $state);
 		}
 
