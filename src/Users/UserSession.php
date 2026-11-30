@@ -32,4 +32,25 @@
 		public function hasFlag(int $flag): bool {
 			return ($this->flags & $flag) === $flag;
 		}
+
+		/**
+		 * Get the CSRF token of the session. The token is bound to the session and needs no storage.
+		 *
+		 * @api getCSRFToken
+		 * @return string
+		 */
+		public function getCSRFToken(): string {
+			return \hash_hmac('sha256', 'csrf', $this->sessionID);
+		}
+
+		/**
+		 * Check a CSRF token against the token of the session.
+		 *
+		 * @api checkCSRFToken
+		 * @param string $token Token from the request.
+		 * @return bool
+		 */
+		public function checkCSRFToken(string $token): bool {
+			return \hash_equals($this->getCSRFToken(), $token);
+		}
 	}

@@ -27,6 +27,8 @@ class | table | used by
 
 All times are Unix times in seconds.
 
+`user_sessions` has the columns `created` (creation of the session), `updated` (last change of the account data, see `UserSessionManager::refresh()`) and `last_active` (last activity of the session). `UserSessionManager` uses `created` and `last_active` for the absolute lifetime and the idle timeout. A new session deletes the expired sessions.
+
 The tables store a SHA-256 hash of each session ID, verification token, verification code and password reset token. A leaked table does not give these values.
 
 `user_throttles` stores a SHA-256 hash of the action and subject of each counter. It holds no e-mail addresses and no IP addresses. A new counter deletes the expired counters.

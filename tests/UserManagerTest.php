@@ -643,7 +643,7 @@
 			foreach ([$userID, $otherID] as $id) {
 				$users->setPermission($id, 1, true);
 				$users->requestPasswordResetByID($id);
-				$this->db->execute('INSERT INTO user_sessions (session_id, user_id, created, updated) VALUES (?, ?, ?, ?)', ['session' . $id, $id, \time(), \time()]);
+				$this->db->execute('INSERT INTO user_sessions (session_id, user_id, created, updated, last_active) VALUES (?, ?, ?, ?, ?)', ['session' . $id, $id, \time(), \time(), \time()]);
 				$this->db->execute('INSERT INTO oauth_accounts (provider, provider_user_id, user_id, linked) VALUES (?, ?, ?, ?)', ['google', 'subject' . $id, $id, \time()]);
 			}
 

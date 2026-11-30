@@ -121,6 +121,76 @@
 		}
 
 		/**
+		 * Test that a session older than the lifetime is not returned and its row is deleted, also when it was active.
+		 */
+		public function testSessionOlderThanLifetimeIsDeleted() {
+			$sessions = $this->createManager();
+			$session = $sessions->create($this->userID);
+			$this->setSessionTimes($session->sessionID, \time() - UserSessionManager::DEFAULT_LIFETIME, \time());
+
+			$this->assertNull($sessions->get($session->sessionID));
+			$this->assertSame(0, (int) $this->db->getValue('SELECT COUNT(*) FROM user_sessions', []));
+		}
+
+		/**
+		 * Test that a session that was not active for the idle timeout is not returned.
+		 */
+		public function testIdleSessionIsNotFound() {
+			$sessions = $this->createManager();
+			$session = $sessions->create($this->userID);
+			$this->setSessionTimes($session->sessionID, \time() - UserSessionManager::DEFAULT_IDLE_TIMEOUT, \time() - UserSessionManager::DEFAULT_IDLE_TIMEOUT);
+
+			$this->assertNull($sessions->get($session->sessionID));
+		}
+
+		/**
+		 * Test that an active session older than the idle timeout stays valid before the lifetime ends.
+		 */
+		public function testActiveSessionStaysValid() {
+			$sessions = $this->createManager();
+			$session = $sessions->create($this->userID);
+			$this->setSessionTimes($session->sessionID, \time() - 2 * UserSessionManager::DEFAULT_IDLE_TIMEOUT, \time() - UserSessionManager::ACTIVITY_INTERVAL);
+
+			$this->assertNotNull($sessions->get($session->sessionID));
+		}
+
+		/**
+		 * Test that getting a session records its activity, so the idle timeout starts again.
+		 */
+		public function testGetRecordsActivity() {
+			$sessions = $this->createManager();
+			$session = $sessions->create($this->userID);
+			$this->setSessionTimes($session->sessionID, \time(), \time() - UserSessionManager::ACTIVITY_INTERVAL);
+
+			$sessions->get($session->sessionID);
+			$shortIdle = new UserSessionManager($this->db, idleTimeout: UserSessionManager::ACTIVITY_INTERVAL);
+			$this->assertNotNull($shortIdle->get($session->sessionID));
+		}
+
+		/**
+		 * Test that purging deletes the expired sessions, returns their count and keeps valid sessions.
+		 */
+		public function testPurgeExpiredDeletesOnlyExpiredSessions() {
+			$sessions = $this->createManager();
+			$expired = $sessions->create($this->userID);
+			$valid = $sessions->create($this->userID);
+			$this->setSessionTimes($expired->sessionID, \time(), \time() - UserSessionManager::DEFAULT_IDLE_TIMEOUT);
+
+			$this->assertSame(1, $sessions->purgeExpired());
+			$this->assertNotNull($sessions->get($valid->sessionID));
+		}
+
+		/**
+		 * Set the created and last active times of a session in the database.
+		 * @param string $sessionID ID of the session.
+		 * @param int $created Unix time of the creation.
+		 * @param int $lastActive Unix time of the last activity.
+		 */
+		private function setSessionTimes(string $sessionID, int $created, int $lastActive): void {
+			$this->db->execute('UPDATE user_sessions SET created = ?, last_active = ? WHERE session_id = ?', [$created, $lastActive, \hash('sha256', $sessionID)]);
+		}
+
+		/**
 		 * Create a session manager on a new in-memory database with one user account.
 		 * @return UserSessionManager
 		 */

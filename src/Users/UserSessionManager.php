@@ -19,7 +19,9 @@
 	class UserSessionManager
 	{
 		const DEFAULT_COOKIE_NAME = 'session_id';
-		const DEFAULT_LIFETIME = 31536000;
+		const DEFAULT_LIFETIME = 2592000;
+		const DEFAULT_IDLE_TIMEOUT = 604800;
+		const ACTIVITY_INTERVAL = 60;
 
 		/**
 		 * UserSessionManager constructor.
@@ -27,13 +29,15 @@
 		 * @api __construct
 		 * @param Generic $db Database that contains the user tables.
 		 * @param string $cookieName Name of the session cookie.
-		 * @param int $lifetime Lifetime of the session cookie in seconds.
+		 * @param int $lifetime Absolute lifetime of a session in seconds, counted from its creation.
+		 * @param int $idleTimeout Time in seconds without activity after which a session expires.
 		 * @param bool|null $secureCookie Set the Secure flag on the session cookie. Null uses HTTPContext::isSecure().
 		 */
-		public function __construct(private Generic $db, private string $cookieName = self::DEFAULT_COOKIE_NAME, private int $lifetime = self::DEFAULT_LIFETIME, private ?bool $secureCookie = null) {}
+		public function __construct(private Generic $db, private string $cookieName = self::DEFAULT_COOKIE_NAME, private int $lifetime = self::DEFAULT_LIFETIME, private int $idleTimeout = self::DEFAULT_IDLE_TIMEOUT, private ?bool $secureCookie = null) {}
 
 		/**
 		 * Create a session for a user account. This does not set a cookie.
+		 * This deletes all expired sessions.
 		 *
 		 * @api create
 		 * @param int $userID ID of the user account.
@@ -45,10 +49,12 @@
 			if (!\is_numeric($flags))
 				throw new UnknownUserException('No user account with ID ' . $userID);
 
+			$this->purgeExpired();
+
 			$sessionID = \bin2hex(\random_bytes(32));
 			$time = \time();
 
-			$this->db->execute('INSERT INTO user_sessions (session_id, user_id, created, updated) VALUES (?, ?, ?, ?)', [self::hashSessionID($sessionID), $userID, $time, $time]);
+			$this->db->execute('INSERT INTO user_sessions (session_id, user_id, created, updated, last_active) VALUES (?, ?, ?, ?, ?)', [self::hashSessionID($sessionID), $userID, $time, $time, $time]);
 			return new UserSession($sessionID, $userID, (int) $flags, $time);
 		}
 
@@ -75,23 +81,34 @@
 		}
 
 		/**
-		 * Get a session by ID. A session of a disabled account is not returned.
+		 * Get a session by ID and record the activity of the session.
+		 * An expired session is deleted and not returned. A session of a disabled account is not returned.
 		 *
 		 * @api get
 		 * @param string $sessionID ID of the session.
-		 * @return UserSession|null Null if the session does not exist or the account is disabled.
+		 * @return UserSession|null Null if the session does not exist, has expired or the account is disabled.
 		 */
 		public function get(string $sessionID): ?UserSession {
+			$hash = self::hashSessionID($sessionID);
 			$row = $this->db->getRow(
-				'SELECT s.user_id, s.updated, a.flags FROM user_sessions s INNER JOIN user_accounts a ON a.id = s.user_id WHERE s.session_id = ?',
-				[self::hashSessionID($sessionID)]
+				'SELECT s.user_id, s.created, s.updated, s.last_active, a.flags FROM user_sessions s INNER JOIN user_accounts a ON a.id = s.user_id WHERE s.session_id = ?',
+				[$hash]
 			);
 
-			if ($row === null || !\is_numeric($row->user_id) || !\is_numeric($row->updated) || !\is_numeric($row->flags))
+			if ($row === null || !\is_numeric($row->user_id) || !\is_numeric($row->created) || !\is_numeric($row->updated) || !\is_numeric($row->last_active) || !\is_numeric($row->flags))
 				return null;
+
+			$time = \time();
+			if ((int) $row->created <= $time - $this->lifetime || (int) $row->last_active <= $time - $this->idleTimeout) {
+				$this->db->execute('DELETE FROM user_sessions WHERE session_id = ?', [$hash]);
+				return null;
+			}
 
 			if (((int) $row->flags & UserAccountFlags::ACCOUNT_DISABLED) !== 0)
 				return null;
+
+			if ($time - (int) $row->last_active >= self::ACTIVITY_INTERVAL)
+				$this->db->execute('UPDATE user_sessions SET last_active = ? WHERE session_id = ?', [$time, $hash]);
 
 			return new UserSession($sessionID, (int) $row->user_id, (int) $row->flags, (int) $row->updated);
 		}
@@ -158,6 +175,17 @@
 
 			$placeholders = \implode(', ', \array_fill(0, \count($userIDs), '?'));
 			$this->db->execute('UPDATE user_sessions SET updated = ? WHERE user_id IN (' . $placeholders . ')', [\time(), ...$userIDs]);
+		}
+
+		/**
+		 * Delete all sessions that are older than the lifetime or that were not active for the idle timeout.
+		 *
+		 * @api purgeExpired
+		 * @return int Number of deleted sessions.
+		 */
+		public function purgeExpired(): int {
+			$time = \time();
+			return $this->db->execute('DELETE FROM user_sessions WHERE created <= ? OR last_active <= ?', [$time - $this->lifetime, $time - $this->idleTimeout]);
 		}
 
 		/**

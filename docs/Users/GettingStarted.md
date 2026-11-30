@@ -46,7 +46,7 @@ ___
 	$db = new Database(new ConnectionString('mysql:host=localhost;dbname=app', 'user', 'password'));
 
 	$users = new UserManager($db, new MyMailer(new SMTPTransport('smtp.bar.net', 465, 'user@bar.net', 'password')));
-	$sessions = new UserSessionManager($db);
+	$sessions = new UserSessionManager($db, '__Host-session_id', secureCookie: true);
 	$oauth = new OAuthManager($db, 'https://bar.net/auth/callback', [
 		OAuthProvider::google('google-client-id', 'google-secret'),
 		OAuthProvider::microsoft('microsoft-client-id', 'microsoft-secret')
@@ -386,6 +386,43 @@ The provider sends the user back to the callback URL. For a new account, `regist
 	respond(['profile' => $db->getRow('SELECT first_name, last_name FROM profiles WHERE user_id = ?', [$session->userID])]);
 ```
 
+#### Protect against CSRF
+The session cookie is `SameSite=Lax`. Also check a CSRF token in each endpoint that changes state. The page gets the token from the session:
+```php
+<?php
+	// csrf.php
+	require_once(__DIR__ . '/bootstrap.php');
+
+	$session = $sessions->getCurrent();
+	if ($session === null) {
+		\http_response_code(401);
+		respond(['error' => 'Not logged in']);
+	}
+
+	respond(['csrf' => $session->getCSRFToken()]);
+```
+
+The page sends the token with each request that changes state. The endpoint checks it:
+```php
+<?php
+	// update-profile.php
+	use KrameWork\HTTP\HTTPContext;
+
+	require_once(__DIR__ . '/bootstrap.php');
+
+	$session = $sessions->getCurrent();
+	if ($session === null || !$session->checkCSRFToken((string) HTTPContext::getFormDataValue('csrf'))) {
+		\http_response_code(403);
+		respond(['error' => 'Not allowed']);
+	}
+
+	[$firstName, $lastName] = HTTPContext::getFormDataValues('first_name', 'last_name');
+	$db->execute('UPDATE profiles SET first_name = ?, last_name = ? WHERE user_id = ?', [(string) $firstName, (string) $lastName, $session->userID]);
+	respond(['success' => true]);
+```
+
+A new session has a new token. After `start()`, get the token again.
+
 #### Require a permission
 The application defines the permission values. A disabled account has no permissions.
 ```php
@@ -418,3 +455,4 @@ The user system does not do these tasks. The application must do them:
 * `UserManager` checks the e-mail address and the password policy. Check other input, such as profile data, before the application stores it.
 * If the application must not show which e-mail addresses have accounts, give the same response for `EMAIL_IN_USE` and `SUCCESS` of `register()`.
 * Call `UserSessionManager::start()` and `endCurrent()` before output starts, because they set a cookie.
+* Check the CSRF token in each endpoint that changes state. See **Protect against CSRF**.

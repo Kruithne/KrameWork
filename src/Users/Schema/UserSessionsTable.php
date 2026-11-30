@@ -33,7 +33,7 @@
 		public function versionLog(): array {
 			return [
 				new TableVersion(1, [
-					'CREATE TABLE user_sessions (session_id VARCHAR(64) NOT NULL PRIMARY KEY, user_id BIGINT NOT NULL, created BIGINT NOT NULL, updated BIGINT NOT NULL)',
+					'CREATE TABLE user_sessions (session_id VARCHAR(64) NOT NULL PRIMARY KEY, user_id BIGINT NOT NULL, created BIGINT NOT NULL, updated BIGINT NOT NULL, last_active BIGINT NOT NULL)',
 					'CREATE INDEX user_sessions_user_id ON user_sessions (user_id)'
 				])
 			];

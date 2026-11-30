@@ -13,7 +13,11 @@ A cookie identifies the session of the current request. The cookie is `HttpOnly`
 
 `create()`, `get()`, `end()` and `endAll()` do not use cookies. `start()`, `getCurrent()` and `endCurrent()` use the session cookie.
 
-A session does not expire on the server. To end it, call `end()`, `endCurrent()` or `endAll()`.
+A session expires on the server after the absolute lifetime (`$lifetime`, counted from `created`) or after the idle timeout (`$idleTimeout`, counted from the last activity). `get()` and `getCurrent()` do not return an expired session and delete it. `get()` records the activity of a session, at most one write in 60 seconds for each session. `create()` and `start()` delete all expired sessions. The cookie expires `$lifetime` seconds after `start()`. To end a session before it expires, call `end()`, `endCurrent()` or `endAll()`.
+
+A production site should use a cookie name with the `__Host-` prefix and set `$secureCookie` to `true`. The browser then accepts the cookie only with the `Secure` flag, from the same host and for the path `/`.
+
+For a CSRF token, see [UserSession](UserSession.md).
 ___
 ### Examples
 Start a session after a login:
@@ -34,6 +38,16 @@ Always set the `Secure` flag, for example behind a reverse proxy:
 $sessions = new UserSessionManager($db, secureCookie: true);
 ```
 
+Production settings with a `__Host-` cookie name, a lifetime of 8 hours and an idle timeout of 30 minutes:
+```php
+$sessions = new UserSessionManager($db, '__Host-session_id', 28800, 1800, true);
+```
+
+Delete expired sessions, for example in a scheduled task:
+```php
+$count = $sessions->purgeExpired();
+```
+
 Log out:
 ```php
 $sessions->endCurrent();
@@ -52,10 +66,11 @@ parameter | type | description
 --- | --- | ---
 `$db` | `Generic` | Database that contains the user tables.
 `$cookieName` | `string` | Name of the session cookie. **Default: `session_id`**.
-`$lifetime` | `int` | Lifetime of the session cookie in seconds. **Default: 31536000 (one year)**.
+`$lifetime` | `int` | Absolute lifetime of a session in seconds, counted from its creation. The session cookie expires after the same time. **Default: 2592000 (30 days)**.
+`$idleTimeout` | `int` | Time in seconds without activity after which a session expires. **Default: 604800 (7 days)**.
 `$secureCookie` | `bool\|null` | Set the `Secure` flag on the session cookie. Null uses `HTTPContext::isSecure()`. **Default: null**.
 ##### > create() : `UserSession`
-Create a session for an account. This does not set a cookie.
+Create a session for an account. This does not set a cookie. This deletes all expired sessions.
 
 parameter | type | description
 --- | --- | ---
@@ -75,13 +90,13 @@ exception | reason
 --- | ---
 `UnknownUserException` | No account has the ID.
 ##### > get() : `UserSession|null`
-Get a session by ID. Returns null if the session does not exist or the account has the `ACCOUNT_DISABLED` flag.
+Get a session by ID and record the activity of the session. Returns null if the session does not exist, has expired or the account has the `ACCOUNT_DISABLED` flag. An expired session is deleted.
 
 parameter | type | description
 --- | --- | ---
 `$sessionID` | `string` | ID of the session.
 ##### > getCurrent() : `UserSession|null`
-Get the session of the current request from the session cookie. Returns null if the request has no valid session or the account has the `ACCOUNT_DISABLED` flag.
+Get the session of the current request from the session cookie. Returns null if the request has no valid session, the session has expired or the account has the `ACCOUNT_DISABLED` flag.
 ##### > end() : `void`
 End a session. This does not remove a cookie.
 
@@ -96,6 +111,8 @@ End all sessions of an account.
 parameter | type | description
 --- | --- | ---
 `$userID` | `int` | ID of the user account.
+##### > purgeExpired() : `int`
+Delete all sessions that are older than the lifetime or that were not active for the idle timeout. Returns the number of deleted sessions.
 ##### > refresh() : `void`
 Set the `updated` time of all sessions of the given accounts to now. Use this to tell clients that the account data changed.
 
