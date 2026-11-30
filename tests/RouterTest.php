@@ -17,7 +17,6 @@
 	use KrameWork\Users\UserManager;
 	use KrameWork\Users\UserSession;
 	use KrameWork\Users\UserSessionManager;
-	use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 
 	require_once(__DIR__ . '/../src/HTTP/Router.php');
 	require_once(__DIR__ . '/../src/HTTP/Webhook.php');
@@ -273,7 +272,6 @@
 		/**
 		 * Test that an exception from a handler shows the 500 error document when the router has an error handler.
 		 */
-		#[RunInSeparateProcess]
 		public function testExceptionShows500ErrorDocument() {
 			$errorHandler = new ErrorHandler();
 			try {

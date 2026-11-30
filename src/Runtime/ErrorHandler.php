@@ -120,9 +120,12 @@
 		 * @api deactivate
 		 */
 		public function deactivate(): void {
+			if (!$this->active)
+				return;
+
 			$this->active = false;
-			\set_error_handler($this->previousErrorHandler);
-			\set_exception_handler($this->previousExceptionHandler);
+			\restore_error_handler();
+			\restore_exception_handler();
 			\error_reporting($this->previousErrorLevel);
 			unset($this->report, $this->dispatcher);
 		}
