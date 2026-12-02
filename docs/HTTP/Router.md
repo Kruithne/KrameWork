@@ -28,6 +28,8 @@ Route paths can contain parameters and a trailing wildcard:
 
 The router decodes the path before it matches it. It removes empty, `.` and `..` segments.
 
+Use `fallback()` to handle paths that match no route, for example pages that are stored in a database. The router runs the fallback route only if no route matches the path. If a route matches the path but not the method, the response is 405, not the fallback. The fallback handler returns 404 if it has no content for the path.
+
 To find an error document, the router checks the group of the matched route, then the groups that contain it, then the router. If no route matches, it starts at the group with the longest prefix that contains the path. If there is no error document, the response is plain text, for example `404 Not Found`.
 
 If a GET or HEAD response has status 200 and an `ETag` header, and the client sends the same ETag in `If-None-Match`, the router changes the response to 304 with no body. The client then uses its stored copy. Set the `ETag` header in the handler, or use `etag()` to set it from a hash of the body. Also set `Cache-Control`, for example `no-cache`, so the client checks the ETag on each request.
@@ -99,6 +101,19 @@ $router->webhook('/hooks/github', new GitHubWebhook($secret), function (RouteReq
 });
 ```
 
+Pages stored in a database. Routes that you add in code have priority:
+```php
+$router->get('/', fn() => new Template(__DIR__ . '/views/home.php'));
+
+$router->fallback(function (RouteRequest $req) {
+	$page = Pages::find($req->path);
+	if ($page === null)
+		return 404;
+
+	return Pages::render($page);
+});
+```
+
 Test a route without a web server:
 ```php
 $response = $router->handle('GET', '/news/hello');
@@ -115,6 +130,13 @@ parameter | type | description
 `$errorHandler` | `ErrorHandler\|null` | Error handler that logs exceptions from handlers. If null, exceptions are not caught. Default is null.
 ##### > dispatch() : `void`
 Handle the current request and send the response to the client.
+##### > fallback() : `Route`
+Set the route that handles requests that match no other route. The route parameter `*` contains the full path. A second call replaces the fallback route.
+
+parameter | type | description
+--- | --- | ---
+`$handler` | `callable` | Handler that gets the `RouteRequest`.
+`$methods` | `string\|string[]` | Request method, or a list of request methods. Default is `GET`.
 ##### > handle() : `RouteResponse`
 Handle a request and return the response. Nothing is sent to the client.
 

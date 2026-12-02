@@ -42,6 +42,21 @@
 		}
 
 		/**
+		 * Set the route that handles requests that match no other route.
+		 * The fallback route runs only if no route matches the path. The route parameter '*' contains the full path.
+		 * Return 404 from the handler if it has no content for the path.
+		 *
+		 * @api fallback
+		 * @param callable $handler Handler that gets the RouteRequest.
+		 * @param string|string[] $methods Request method, or a list of request methods.
+		 * @return Route
+		 */
+		public function fallback(callable $handler, string|array $methods = 'GET'): Route {
+			$this->fallback = new Route((array) $methods, '/*', $handler, $this);
+			return $this->fallback;
+		}
+
+		/**
 		 * Handle a request and return the response. Nothing is sent to the client.
 		 *
 		 * @api handle
@@ -78,6 +93,11 @@
 					$route = $candidate;
 					$request = new RouteRequest($method, $path, $params, $body, $headers, $this->sessions, $this->users);
 					break;
+				}
+
+				if ($route === null && \count($allowed) === 0 && $this->fallback?->allows($method)) {
+					$route = $this->fallback;
+					$request = new RouteRequest($method, $path, $route->match($path) ?? [], $body, $headers, $this->sessions, $this->users);
 				}
 
 				if ($route !== null) {
@@ -254,4 +274,9 @@
 
 			$this->errorHandler->logException($exception);
 		}
+
+		/**
+		 * @var Route|null
+		 */
+		private ?Route $fallback = null;
 	}
