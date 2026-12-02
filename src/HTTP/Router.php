@@ -43,7 +43,7 @@
 
 		/**
 		 * Set the route that handles requests that match no other route.
-		 * The fallback route runs only if no route matches the path. The route parameter '*' contains the full path.
+		 * The fallback route runs only if no route matches the path and no group contains the path. The route parameter '*' contains the full path.
 		 * Return 404 from the handler if it has no content for the path.
 		 *
 		 * @api fallback
@@ -95,7 +95,7 @@
 					break;
 				}
 
-				if ($route === null && \count($allowed) === 0 && $this->fallback?->allows($method)) {
+				if ($route === null && \count($allowed) === 0 && $group === $this && $this->fallback?->allows($method)) {
 					$route = $this->fallback;
 					$request = new RouteRequest($method, $path, $route->match($path) ?? [], $body, $headers, $this->sessions, $this->users);
 				}

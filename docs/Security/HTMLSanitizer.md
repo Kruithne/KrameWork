@@ -20,6 +20,7 @@ The sanitizer parses the fragment with `DOMDocument`, then writes new HTML from 
 
 Attribute checks:
 - URL attributes (`href`, `src`, `cite` and others in `HTMLSanitizer::URL_ATTRIBUTES`) must use an allowed scheme, or be relative. The default schemes are `http`, `https`, `mailto` and `tel`. The check ignores whitespace and control characters, so `java&#9;script:` is removed.
+- Event handler attributes (names that start with `on`), attributes with a namespace (names that contain `:`) and `srcset` are always removed, also if you allow them with `allowElement()`.
 - `class` keeps only names with `A-Z`, `a-z`, `0-9`, `_` and `-`.
 - `style` keeps only allowed CSS properties. The value can contain only letters, digits, spaces, `#`, `.`, `,`, `%` and `-`. This removes `url()`, `expression()` and escapes. The default allows `text-align` only.
 - `dir`, `loading`, `scope`, `target` and the `type` of `ol` must have a known value.

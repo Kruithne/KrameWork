@@ -78,7 +78,8 @@
 		];
 
 		const VOID_ELEMENTS = ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'];
-		const URL_ATTRIBUTES = ['action', 'background', 'cite', 'formaction', 'href', 'longdesc', 'poster', 'src'];
+		const URL_ATTRIBUTES = ['action', 'background', 'cite', 'codebase', 'data', 'formaction', 'href', 'longdesc', 'ping', 'poster', 'src'];
+		const BLOCKED_ATTRIBUTES = ['srcset', 'imagesrcset'];
 		const NUMBER_ATTRIBUTES = ['colspan', 'rowspan', 'span', 'start'];
 		const SIZE_ATTRIBUTES = ['width', 'height'];
 		const REQUIRED_ATTRIBUTES = ['img' => 'src'];
@@ -303,6 +304,9 @@
 		 * @return string|null|false
 		 */
 		private function cleanAttribute(string $name, string $key, string $value):string|null|false {
+			if (\str_starts_with($key, 'on') || \str_contains($key, ':') || \in_array($key, self::BLOCKED_ATTRIBUTES, true))
+				return false;
+
 			if (\in_array($key, self::BOOLEAN_ATTRIBUTES, true))
 				return null;
 

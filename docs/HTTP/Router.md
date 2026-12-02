@@ -28,7 +28,7 @@ Route paths can contain parameters and a trailing wildcard:
 
 The router decodes the path before it matches it. It removes empty, `.` and `..` segments.
 
-Use `fallback()` to handle paths that match no route, for example pages that are stored in a database. The router runs the fallback route only if no route matches the path. If a route matches the path but not the method, the response is 405, not the fallback. The fallback handler returns 404 if it has no content for the path.
+Use `fallback()` to handle paths that match no route, for example pages that are stored in a database. The router runs the fallback route only if no route matches the path and no group contains the path. If a route matches the path but not the method, the response is 405, not the fallback. The fallback handler returns 404 if it has no content for the path.
 
 To find an error document, the router checks the group of the matched route, then the groups that contain it, then the router. If no route matches, it starts at the group with the longest prefix that contains the path. If there is no error document, the response is plain text, for example `404 Not Found`.
 
@@ -131,7 +131,7 @@ parameter | type | description
 ##### > dispatch() : `void`
 Handle the current request and send the response to the client.
 ##### > fallback() : `Route`
-Set the route that handles requests that match no other route. The route parameter `*` contains the full path. A second call replaces the fallback route.
+Set the route that handles requests that match no other route and are not in a group. The route parameter `*` contains the full path. A second call replaces the fallback route.
 
 parameter | type | description
 --- | --- | ---

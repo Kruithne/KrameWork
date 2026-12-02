@@ -179,8 +179,7 @@
 			$headers = \function_exists('http_get_last_response_headers') ? \http_get_last_response_headers() : ($http_response_header ?? null);
 			$this->status = self::parseStatus($headers ?? []);
 
-			if ($result !== false)
-				$this->result = $result;
+			$this->result = $result === false ? null : $result;
 
 			$this->success = $result !== false && $this->status !== null && $this->status < 400;
 			return $this->success;
