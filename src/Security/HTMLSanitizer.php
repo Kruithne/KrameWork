@@ -166,6 +166,46 @@
 		}
 
 		/**
+		 * Get the allowed elements, as a map of element name to allowed attribute names.
+		 *
+		 * @api getElements
+		 * @return array<string, string[]>
+		 */
+		public function getElements():array {
+			return $this->elements;
+		}
+
+		/**
+		 * Get the attributes that are allowed on all allowed elements.
+		 *
+		 * @api getGlobalAttributes
+		 * @return string[]
+		 */
+		public function getGlobalAttributes():array {
+			return $this->globalAttributes;
+		}
+
+		/**
+		 * Get the URL schemes that are allowed in URL attributes.
+		 *
+		 * @api getSchemes
+		 * @return string[]
+		 */
+		public function getSchemes():array {
+			return $this->schemes;
+		}
+
+		/**
+		 * Get the CSS properties that are allowed in the 'style' attribute.
+		 *
+		 * @api getStyles
+		 * @return string[]
+		 */
+		public function getStyles():array {
+			return $this->styles;
+		}
+
+		/**
 		 * Remove all markup that is not on the allowlist and return clean HTML.
 		 *
 		 * @api sanitize

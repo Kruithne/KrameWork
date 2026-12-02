@@ -92,6 +92,18 @@ parameter | type | description
 --- | --- | ---
 `$properties` | `string[]` | CSS property names, for example `text-align`.
 
+##### > getElements() : `array`
+Get the allowed elements. The result is a map of element name to a list of allowed attribute names.
+
+##### > getGlobalAttributes() : `string[]`
+Get the attributes that are allowed on all allowed elements.
+
+##### > getSchemes() : `string[]`
+Get the URL schemes that are allowed in URL attributes.
+
+##### > getStyles() : `string[]`
+Get the CSS properties that are allowed in the `style` attribute.
+
 ##### > sanitize() : `string`
 Remove all markup that is not on the allowlist and return clean HTML.
 
