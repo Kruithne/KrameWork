@@ -84,6 +84,7 @@ KrameWork is an OOP PHP toolkit for building websites and scripts. It provides i
 	- [MarkdownErrorFormatter](docs/Runtime/ErrorFormatters/MarkdownErrorFormatter.md)
 	- [PlainTextErrorFormatter](docs/Runtime/ErrorFormatters/PlainTextErrorFormatter.md)
 - **Security**
+	- [HTMLSanitizer](docs/Security/HTMLSanitizer.md)
 	- [Password](docs/Security/Password.md)
 - **Storage**
 	- [File](docs/Storage/File.md)
