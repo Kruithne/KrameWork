@@ -35,7 +35,14 @@ if ($req->send())
 
 // > {"text":"<p>Tousled crucifix humblebrag nulla, distillery delectus...
 ```
-The response of the request can also be obtained by invoking the `__toString()` magic method on the object, as will be shown in the next example. Trying to obtain the response before calling `send()`, or if `send()` returns `false`, will throw a `ResponseNotAvailableException`.
+The response of the request can also be obtained by invoking the `__toString()` magic method on the object, as will be shown in the next example. Trying to obtain the response before calling `send()`, or when no response was received, will throw a `ResponseNotAvailableException`.
+
+`send()` returns `false` when the status code is 400 or higher. The response body and the status code are still available. Use `getStatus()` to read the status code.
+```php
+$req = new WebRequest('https://example.com/api/item');
+if (!$req->send() && $req->getStatus() === 404)
+    echo 'Not found: ' . $req;
+```
 
 By default, the class uses the `GET` method, however we can change that using the second parameter of the constructor. It's recommended to use the `METHOD_` constants provided by the `WebRequest` class for this.
 ```php
@@ -129,8 +136,11 @@ exception | reason
 --- | ---
 `ResponseNotAvailableException` | Request not sent (or failed).
 
+##### > getStatus() : `int|null`
+Get the HTTP status code of the response. Returns null if the request was not sent or no response was received.
+
 ##### > success() : `bool|null`
-True/false depending on success of request. Returns null if request has not yet been sent.
+True if a response was received with a status code below 400. Returns null if request has not yet been sent.
 
 ##### > __toString() : `string`
 Return the response for this request.

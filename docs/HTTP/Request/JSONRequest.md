@@ -14,7 +14,7 @@ The `JSONRequest` class is a basic extension of the `WebRequest` class which att
 The following headers are set by default, as well as the `WebRequest` defaults.
 header | value
 --- | ---
-`Content-type` | `application/json`, only set when using `postJSON()`, otherwise uses `WebRequest` default.
+`Content-type` | `application/json` when using `postJSON()`. This replaces a content type set before. Otherwise uses `WebRequest` default.
 `Accept` | `application/json`
 
 ___
@@ -104,8 +104,11 @@ exception | reason
 --- | ---
 `ResponseNotAvailableException` | Request not sent or failed.
 
+##### > getStatus() : `int|null`
+Get the HTTP status code of the response. Returns null if the request was not sent or no response was received.
+
 ##### > success() : `bool|null`
-True/false depending on success of request. Returns null if request has not yet been sent.
+True if a response was received with a status code below 400. Returns null if request has not yet been sent.
 
 ##### > __toString() : `string`
 Return the response for this request.

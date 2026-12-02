@@ -173,14 +173,45 @@
 				$params['timeout'] = $this->timeout;
 
 			$params['header'] = $this->compileHeaders();
+			$params['ignore_errors'] = true;
 
-			$result = \file_get_contents($url, false, \stream_context_create(['http' => $params]));
-			$this->success = $result !== false;
+			$result = @\file_get_contents($url, false, \stream_context_create(['http' => $params]));
+			$headers = \function_exists('http_get_last_response_headers') ? \http_get_last_response_headers() : ($http_response_header ?? null);
+			$this->status = self::parseStatus($headers ?? []);
 
 			if ($result !== false)
 				$this->result = $result;
 
+			$this->success = $result !== false && $this->status !== null && $this->status < 400;
 			return $this->success;
+		}
+
+		/**
+		 * Get the status code of the last response from the response headers.
+		 *
+		 * @internal
+		 * @param string[] $headers Response headers, with the status lines.
+		 * @return int|null
+		 */
+		private static function parseStatus(array $headers): ?int {
+			$status = null;
+			foreach ($headers as $header) {
+				if (\preg_match('/^HTTP\/\S+\s+(\d{3})/', $header, $match))
+					$status = (int) $match[1];
+			}
+
+			return $status;
+		}
+
+		/**
+		 * Get the HTTP status code of the response.
+		 * Returns null if the request was not sent or no response was received.
+		 *
+		 * @api getStatus
+		 * @return int|null
+		 */
+		public function getStatus(): ?int {
+			return $this->status;
 		}
 
 		/**
@@ -209,7 +240,7 @@
 		}
 
 		/**
-		 * True/false depending on success of request.
+		 * True if a response was received with a status code below 400.
 		 * Returns null if request has not yet been sent.
 		 *
 		 * @api success
@@ -243,6 +274,11 @@
 		 * @var string|null
 		 */
 		protected ?string $result = null;
+
+		/**
+		 * @var int|null
+		 */
+		protected ?int $status = null;
 
 		/**
 		 * @var array<string, mixed>

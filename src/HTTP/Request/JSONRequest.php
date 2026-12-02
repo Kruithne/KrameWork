@@ -31,8 +31,7 @@
 			if($this->method != WebRequest::METHOD_POST)
 				throw new InvalidMethodException('JSON-body requests require METHOD_POST.');
 
-			if (!$this->hasHeader('Content-type'))
-				$this->setHeader('Content-type', 'application/json');
+			$this->setHeader('Content-type', 'application/json');
 
 			$url = $this->url . (\str_contains($this->url, '?') ? '&' : '?');
 			$url .= \http_build_query($this->data);

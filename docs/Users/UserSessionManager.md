@@ -17,6 +17,10 @@ A session expires on the server after the absolute lifetime (`$lifetime`, counte
 
 A production site should use a cookie name with the `__Host-` prefix and set `$secureCookie` to `true`. The browser then accepts the cookie only with the `Secure` flag, from the same host and for the path `/`. If the cookie name has the `__Host-` or `__Secure-` prefix and the cookie is not `Secure`, `start()` and `endCurrent()` throw `\InvalidArgumentException`.
 
+An application that keeps its accounts in its own tables can set `$sessionTable` and `$accountTable`. The session table must have the same columns as `user_sessions`. The account table must have the columns `id` and `flags`. Table names are put directly in the SQL, so do not use user input for them.
+
+`get()` and `getCurrent()` do not return the session of an account that has one of the `$blockedFlags`. The default is `ACCOUNT_DISABLED`.
+
 For a CSRF token, see [UserSession](UserSession.md).
 ___
 ### Examples
@@ -57,6 +61,11 @@ End all sessions of an account, for example after you disable the account:
 ```php
 $sessions->endAll($userID);
 ```
+
+Use application tables and block more account flags:
+```php
+$sessions = new UserSessionManager($db, sessionTable: 'sessions', accountTable: 'users', blockedFlags: UserAccountFlags::ACCOUNT_DISABLED | UserAccountFlags::REQUIRES_VERIFICATION);
+```
 ___
 ### Functions
 ##### > __construct() : `void`
@@ -69,6 +78,9 @@ parameter | type | description
 `$lifetime` | `int` | Absolute lifetime of a session in seconds, counted from its creation. The session cookie expires after the same time. **Default: 2592000 (30 days)**.
 `$idleTimeout` | `int` | Time in seconds without activity after which a session expires. **Default: 604800 (7 days)**.
 `$secureCookie` | `bool\|null` | Set the `Secure` flag on the session cookie. Null uses `HTTPContext::isSecure()`. **Default: null**.
+`$sessionTable` | `string` | Name of the table that contains the sessions. **Default: `user_sessions`**.
+`$accountTable` | `string` | Name of the table that contains the accounts. It must have the columns `id` and `flags`. **Default: `user_accounts`**.
+`$blockedFlags` | `int` | Account flags that stop a session. **Default: `UserAccountFlags::ACCOUNT_DISABLED`**.
 ##### > create() : `UserSession`
 Create a session for an account. This does not set a cookie. This deletes all expired sessions.
 
@@ -90,13 +102,13 @@ exception | reason
 --- | ---
 `UnknownUserException` | No account has the ID.
 ##### > get() : `UserSession|null`
-Get a session by ID and record the activity of the session. Returns null if the session does not exist, has expired or the account has the `ACCOUNT_DISABLED` flag. An expired session is deleted.
+Get a session by ID and record the activity of the session. Returns null if the session does not exist, has expired or the account has one of the `$blockedFlags`. An expired session is deleted.
 
 parameter | type | description
 --- | --- | ---
 `$sessionID` | `string` | ID of the session.
 ##### > getCurrent() : `UserSession|null`
-Get the session of the current request from the session cookie. Returns null if the request has no valid session, the session has expired or the account has the `ACCOUNT_DISABLED` flag.
+Get the session of the current request from the session cookie. Returns null if the request has no valid session, the session has expired or the account has one of the `$blockedFlags`.
 ##### > end() : `void`
 End a session. This does not remove a cookie.
 
